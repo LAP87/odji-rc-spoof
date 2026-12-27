@@ -19,10 +19,10 @@ if [ -n "${N2_STATE_DIR:-}" ]; then
 fi
 if command -v "$CC" >/dev/null 2>&1; then
     "$CC" -O2 -Wall -Wextra -fPIC -fvisibility=hidden -I. $EXTRA -shared \
-        -o "$OUT/mod_neo2_rc_spoof.so" neo2_rc_spoof.c rc_core.c
+        -o "$OUT/mod_neo2_rc_spoof.so" neo2_rc_spoof.c rc_core.c rc_profile.c
     file "$OUT/mod_neo2_rc_spoof.so"
 else
     echo "no aarch64-linux-android28-clang found; syntax check only" >&2
-    gcc -fsyntax-only -I. -Wall -Wextra neo2_rc_spoof.c rc_core.c
+    gcc -fsyntax-only -I. -Wall -Wextra neo2_rc_spoof.c rc_core.c rc_profile.c
     exit 0
 fi

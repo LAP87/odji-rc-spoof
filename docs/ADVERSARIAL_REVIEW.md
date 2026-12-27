@@ -108,6 +108,18 @@ where applicable.
     deployment must pick one consistent path.
 14. **`mod.json` version/note updated** to `0.3.0-hardened`; binary build
     output is not committed as “verified” — it is an untested snapshot build.
+15. **Hard-coded controller/target assumptions:** old code hardcoded
+    `Bumblebee`, VID/PID, axis roles, DUSS host `0x0e00`, stick mode 3 and
+    mode bytes 1/2/3. **Fixed:** optional strict `neo2-rc.conf` profile
+    (`src/rc_profile.c/h`) selects controller VID/PID/name, axis map,
+    threshold/deadband/invert, payload mode map, DUSS host, backend and
+    identity. Unknown/malformed keys fail closed (spoof/air disabled). Safety
+    flags remain hard-coded and cannot be bypassed by profile. See
+    `docs/ARCHITECTURE.md` and `profiles/README.md`.
+16. **Profile file is not an auth boundary:** it can point the mod at another
+    host/bytes only if someone deliberately edits it; keep the state dir
+    controlled, remove test profiles/flags after sessions, and never load
+    profiles from untrusted locations.
 
 ## 3. Residual hazards and what is still not fixed (important)
 

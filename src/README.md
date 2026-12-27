@@ -1,7 +1,12 @@
 # `neo2-rc-spoof` mod (hardened snapshot `0.3.0-hardened`)
 
 `neo2_rc_spoof.c` is an `LD_PRELOAD` mod for `dji_glasses` (Android/aarch64
-bionic, API 28, NDK r27c) exporting `odji_mod_entry()` from `api.h`.
+bionic, API 28, NDK r27c) exporting `odji_mod_entry()` from `api.h`. It is
+profile-driven via optional `neo2-rc.conf` (`rc_profile.c/h`): controller
+VID/PID/name/axes, arm threshold/deadband/invert, payload stick-mode/mode
+bytes, DUSS host, backend (`duss_0e00|none`) and identity (`rc171|none`).
+Invalid profile fails closed (disables spoof/air); runtime flags remain
+hard-coded and cannot be bypassed.
 
 ## Behavior
 
@@ -37,7 +42,8 @@ bionic, API 28, NDK r27c) exporting `odji_mod_entry()` from `api.h`.
 | File | Meaning |
 |---|---|
 | `neo2-rc-spoof-spoof` | Identity/UI spoof enable |
-| `neo2-rc-air` | Air `0x0e00` injection enable (in addition to spoof flag) |
+| `neo2-rc-air` | Air `0x0e00` injection enable (in addition to spoof flag; backend must be `duss_0e00`) |
+| `neo2-rc.conf` | Optional strict profile file (see `profiles/README.md`, `docs/ARCHITECTURE.md`) |
 | `neo2-rc-allow-manual` | Permit Manual mode value 1 (otherwise Normal) |
 | `rc-kill` | Kill/disable: safe-neutral burst + stop |
 | `neo2-rc-spoof.log` | Append-only diagnostic log (unbounded in this snapshot) |
@@ -46,8 +52,10 @@ bionic, API 28, NDK r27c) exporting `odji_mod_entry()` from `api.h`.
 ## Build / test
 
 ```sh
-sh test_host.sh                         # gcc host unit tests
+sh test_host.sh                         # gcc host unit tests (core + profile)
 OUT=../build sh build.sh                # NDK aarch64-linux-android28-clang
+# optional state path override:
+# N2_STATE_DIR=/data/local/odji OUT=../build sh build.sh
 # custom state dir:
 #   CC=... sh build.sh with -DN2_STATE_DIR=/data/local/odji if needed
 ```

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "rc_core.h"
+#include "rc_profile.h"
 
 static int feq(float a, float b)
 {
@@ -20,6 +21,8 @@ static void test_defaults_and_axes(void)
     assert(cfg.axis_yaw == RC_AXIS_RX);
     assert(cfg.axis_arm == RC_AXIS_RY);
     assert(cfg.axis_mode == RC_AXIS_RZ);
+    assert(cfg.axis_aux1 == RC_AXIS_THROTTLE);
+    assert(cfg.axis_aux2 == RC_AXIS_RUDDER);
     assert(cfg.arm_threshold == 1024);
 
     rc_core_t c;
@@ -185,6 +188,19 @@ static void test_payload_golden(void)
     st.mode = RC_MODE_NORMAL;
     rc_build_stick_payload(&st, p);
     assert(((p[12] >> 2) & 3) == 2);
+    /* Target-specific payload map via profile. */
+    rc_payload_cfg_t map = { .stick_mode = 5, .mode_normal = 0,
+                             .mode_sport = 1, .mode_manual = 2 };
+    st.mode = RC_MODE_MANUAL;
+    rc_build_stick_payload_ex(&st, &map, p);
+    assert(((p[9] >> 2) & 7) == 5);
+    assert(((p[12] >> 2) & 3) == 2);
+    st.mode = RC_MODE_SPORT;
+    rc_build_stick_payload_ex(&st, &map, p);
+    assert(((p[12] >> 2) & 3) == 1);
+    st.mode = RC_MODE_NORMAL;
+    rc_build_stick_payload_ex(&st, &map, p);
+    assert(((p[12] >> 2) & 3) == 0);
 }
 
 static void test_key_to_mask(void)
@@ -197,6 +213,63 @@ static void test_key_to_mask(void)
     assert(rc_key_to_mask(0x2c8) == 0);
 }
 
+static void test_profile(void)
+{
+    rc_profile_t p;
+    rc_profile_default(&p);
+    assert(p.device_vid == 0x1209 && p.device_pid == 0x4f54);
+    assert(strstr(p.device_name, "Bumblebee"));
+    assert(p.payload.stick_mode == 3);
+    assert(p.payload.mode_normal == 2 && p.payload.mode_sport == 3 &&
+           p.payload.mode_manual == 1);
+    assert(p.duss_host == 0x0e00);
+    assert(!strcmp(p.backend, "duss_0e00"));
+    assert(!strcmp(p.identity, "rc171"));
+
+    const char *good =
+        "# generic EdgeTX USB-HID template\n"
+        "device.vid=0x1209\n"
+        "device.pid=0x4f54\n"
+        "device.name=Joystick\n"
+        "axis.roll=3\n"
+        "axis.pitch=1\n"
+        "axis.throttle=0\n"
+        "axis.yaw=2\n"
+        "axis.arm=4\n"
+        "axis.mode=5\n"
+        "axis.aux1=6\n"
+        "axis.aux2=7\n"
+        "axis.deadband=0.05\n"
+        "invert.pitch=1\n"
+        "payload.stick_mode=4\n"
+        "payload.mode.normal=0\n"
+        "payload.mode.sport=1\n"
+        "payload.mode.manual=2\n"
+        "duss.host=0x0e01\n"
+        "backend=duss_0e00\n"
+        "identity=rc171\n";
+    rc_profile_default(&p);
+    assert(rc_profile_parse(good, &p) == 0);
+    assert(p.device_pid == 0x4f54 && !strcmp(p.device_name, "Joystick"));
+    assert(p.core.axis_throttle == 0 && p.core.axis_roll == 3);
+    assert(p.core.invert_pitch == 1 && feq(p.core.deadband, 0.05f));
+    assert(p.payload.stick_mode == 4 && p.payload.mode_manual == 2);
+    assert(p.duss_host == 0x0e01);
+    /* unknown key / out-of-range / bad backend fail closed */
+    rc_profile_default(&p);
+    assert(rc_profile_parse("device.vid=0x1209\nunknown.key=1\n", &p) < 0);
+    rc_profile_default(&p);
+    assert(rc_profile_parse("axis.roll=9\n", &p) < 0);
+    rc_profile_default(&p);
+    assert(rc_profile_parse("backend=rf_raw\n", &p) < 0);
+    rc_profile_default(&p);
+    assert(rc_profile_parse("payload.mode.manual=4\n", &p) < 0);
+    /* identity/backend can be disabled */
+    rc_profile_default(&p);
+    assert(rc_profile_parse("identity=none\nbackend=none\n", &p) == 0);
+    assert(!strcmp(p.identity, "none") && !strcmp(p.backend, "none"));
+}
+
 int main(void)
 {
     test_defaults_and_axes();
@@ -205,6 +278,7 @@ int main(void)
     test_arm_interlock_and_failsafe();
     test_key_to_mask();
     test_payload_golden();
+    test_profile();
     printf("test_rc_core: OK\n");
     return 0;
 }

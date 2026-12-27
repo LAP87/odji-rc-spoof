@@ -21,6 +21,8 @@ void rc_config_default(rc_config_t *cfg)
     cfg->axis_yaw = RC_AXIS_RX;
     cfg->axis_mode = RC_AXIS_RZ;
     cfg->axis_arm = RC_AXIS_RY;
+    cfg->axis_aux1 = RC_AXIS_THROTTLE;
+    cfg->axis_aux2 = RC_AXIS_RUDDER;
     cfg->arm_threshold = RC_ABS_CENTER; /* 0/2048 latching switch */
     cfg->mode_debounce_ms = 80;
     cfg->failsafe_timeout_ms = 200;
@@ -223,11 +225,26 @@ int rc_axis_to_11bit_throttle(float v)
     return clampi(out, 364, 1684);
 }
 
-void rc_build_stick_payload(const rc_state_t *st, uint8_t out[13])
+void rc_payload_cfg_default(rc_payload_cfg_t *cfg)
+{
+    if (!cfg) return;
+    cfg->stick_mode = RC_STICK_MODE_RC3;
+    cfg->mode_normal = 2;
+    cfg->mode_sport = 3;
+    cfg->mode_manual = 1;
+}
+
+void rc_build_stick_payload_ex(const rc_state_t *st,
+                               const rc_payload_cfg_t *cfg, uint8_t out[13])
 {
     if (!out) return;
     memset(out, 0, 13);
     if (!st) return;
+    rc_payload_cfg_t def;
+    if (!cfg) {
+        rc_payload_cfg_default(&def);
+        cfg = &def;
+    }
     uint64_t ch0 = (uint64_t)rc_axis_to_11bit_centered(st->roll) & 0x7ff;
     uint64_t ch1 = (uint64_t)rc_axis_to_11bit_centered(st->pitch) & 0x7ff;
     uint64_t ch2 = (uint64_t)rc_axis_to_11bit_throttle(st->throttle) & 0x7ff;
@@ -236,16 +253,21 @@ void rc_build_stick_payload(const rc_state_t *st, uint8_t out[13])
     uint64_t v = ch0 | (ch1 << 11) | (ch2 << 22) | (ch3 << 33) | (ch4 << 44);
     for (int i = 0; i < 8; i++) out[1 + i] = (uint8_t)((v >> (8 * i)) & 0xff);
     out[0] = 0;
-    out[9] = (uint8_t)((RC_STICK_MODE_RC3 & 7) << 2);
+    out[9] = (uint8_t)((cfg->stick_mode & 7) << 2);
     out[10] = 0;
     out[11] = 0;
-    /* Live-verified 2026-12-27 via Sparrow2 host 0x0e00 -> HIGH_TRA -> O4:
-     * payload[12] bits 2..3 are the 3-position flight-mode value. With
-     * fswitch_selection_2_0=0x00 (goggle Custom Mode = Manual), 1=Manual
-     * (OSD flyc_state 0), 2=Normal (6), 3=Sport (31). Value 0 also showed
-     * Sport but is treated as undefined; use 3 for Sport. */
-    out[12] = (uint8_t)(((st->mode == RC_MODE_MANUAL) ? 1u :
-                         (st->mode == RC_MODE_SPORT) ? 3u : 2u) << 2);
+    /* Live-verified for Neo 2/N3/Sparrow2 (2026-12-27): payload[12] bits 2..3
+     * are the 3-position flight-mode value. Default map: 2=Normal, 3=Sport,
+     * 1=Manual (requires FC fswitch_selection_2_0=0x00 for Manual). Other
+     * targets may override these values via rc_payload_cfg_t/profile. */
+    uint8_t mv = (st->mode == RC_MODE_MANUAL) ? cfg->mode_manual :
+                 (st->mode == RC_MODE_SPORT) ? cfg->mode_sport : cfg->mode_normal;
+    out[12] = (uint8_t)((mv & 3u) << 2);
+}
+
+void rc_build_stick_payload(const rc_state_t *st, uint8_t out[13])
+{
+    rc_build_stick_payload_ex(st, NULL, out);
 }
 
 void rc_build_neutral_payload(uint8_t out[13])

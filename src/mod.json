@@ -6,5 +6,5 @@
   "type": "app",
   "default": false,
   "preload": true,
-  "note": "Hardened bench candidate: strict Bumblebee VID/PID+name, rc_core FSM fixes, safe-neutral Normal burst on HID loss/kill, strict air-enable flag neo2-rc-air, Manual clamped to Normal unless neo2-rc-allow-manual. Identity spoof via neo2-rc-spoof-spoof. Not live-tested yet; props off / no arm patterns. MIT, original code."
+  "note": "Hardened profile-driven bench candidate: optional strict neo2-rc.conf (controller VID/PID/name/axes, payload map, duss host, backend/identity; invalid fails closed), rc_core FSM fixes, safe-neutral Normal burst, strict air-enable neo2-rc-air and Manual gate neo2-rc-allow-manual. Not live-tested yet; props off / no arm patterns. MIT, original code."
 }

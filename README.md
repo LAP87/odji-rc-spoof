@@ -16,8 +16,15 @@ NOT yet live-tested on goggles/aircraft. It is NOT flight-safe.** Read
   pure-C `rc_core` mapper/FSM, host tests and standalone build script.
 - **`edgetx/`** — Bumblebee EdgeTX 2.12.2 profile `Neo2` (internal RF off),
   channel/button/combos map and a reference `radio.yml`.
+- **`profiles/`** — config-driven controller/target profiles (`neo2-rc.conf`)
+  and templates for other ELRS/EdgeTX USB-HID radios, other drones/goggles.
+  Runtime safety flags cannot be bypassed by a profile; malformed profile
+  fails closed.
+- **`docs/ARCHITECTURE.md`** — extension points for new controllers,
+  goggles, drones and payload codecs.
 - **`tools/`** — host-side Bumblebee HID capture parser and tests.
-- **`docs/`** — adversarial review, safety case, gate checklist.
+- **`docs/`** — adversarial review, safety case, gate checklist, flexible
+  architecture / adapter guide.
 - **`research/`** — live findings, workplan and Bumblebee capture notes.
 - **`images/`** — annotated Bumblebee map (photo-based English map plus
   vector map).
@@ -59,6 +66,7 @@ The hardened mod is **fail-closed by default**:
 | `neo2-rc-air` | **Required in addition** to send `0x01/0x02` to host `0x0e00`. Absent = no aircraft stick/mode injection. |
 | `neo2-rc-allow-manual` | Allow Manual mode value `1`. Absent = Manual is clamped to Normal. |
 | `rc-kill` | Immediate disable: force Normal/throttle-low safe-neutral burst, stop air injection. |
+| `neo2-rc.conf` | Optional strict profile (VID/PID/name, axes, payload mode map, backend, identity). Invalid profile = fail closed. |
 | `neo2-rc-spoof.log` / `.state` | Status/log (log is still append-only in this snapshot). |
 
 Safety hardening added in this snapshot:

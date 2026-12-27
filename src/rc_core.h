@@ -49,6 +49,8 @@ typedef struct {
     int axis_yaw;
     int axis_mode;
     int axis_arm;
+    int axis_aux1;
+    int axis_aux2;
     int arm_threshold;
     int mode_debounce_ms;
     int failsafe_timeout_ms;
@@ -122,7 +124,19 @@ int rc_axis_to_11bit_throttle(float v);
  * (Sparrow2/vt_gnd:0), NOT only to local host 0x1c00. */
 void rc_build_stick_payload(const rc_state_t *st, uint8_t out[13]);
 
-/* Neutral/failsafe payload helper. */
+/* Payload map: target-specific mode values and RC stick-mode field. */
+typedef struct {
+    uint8_t stick_mode;   /* payload[9] bits 2..4 */
+    uint8_t mode_normal;  /* payload[12] bits 2..3, 0..3 */
+    uint8_t mode_sport;
+    uint8_t mode_manual;
+} rc_payload_cfg_t;
+
+void rc_payload_cfg_default(rc_payload_cfg_t *cfg);
+void rc_build_stick_payload_ex(const rc_state_t *st,
+                               const rc_payload_cfg_t *cfg, uint8_t out[13]);
+
+/* Neutral/failsafe payload helper (UI-neutral: all 5 channels centered). */
 void rc_build_neutral_payload(uint8_t out[13]);
 
 #endif

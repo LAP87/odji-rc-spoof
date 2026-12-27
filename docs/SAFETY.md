@@ -16,6 +16,11 @@ safe for flight (see `ADVERSARIAL_REVIEW.md`).
 - **Manual is clamped to Normal by default.** Only create
   `neo2-rc-allow-manual` for a props-off Manual mode test after confirming
   FC `fswitch_selection_2_0=0x00` and ability to restore `0x07`.
+- **Profile file is not a safety bypass:** `neo2-rc.conf` can remap
+  controller/target fields but cannot enable air/Manual or bypass `rc-kill`,
+  `neo2-rc-air`, or `neo2-rc-allow-manual`. Malformed profile fails closed.
+  Use `profiles/templates/observer_only_generic_hid.conf` (`backend=none`,
+  `identity=none`) for new-controller bring-up.
 - **Never rely on software kill for flight.** `rc-kill` / neutral frames are
   not proven to stop motors; physical aircraft battery disconnect/power button
   is the last-resort stop. Keep physical cutoff ready on any powered test.

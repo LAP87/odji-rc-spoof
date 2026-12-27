@@ -30,6 +30,7 @@
 
 #include "api.h"
 #include "rc_core.h"
+#include "rc_profile.h"
 
 #ifndef N2_STATE_DIR
 #define N2_STATE_DIR "/data/local/tmp/odji"
@@ -40,6 +41,7 @@
 #define N2_SPOOF        N2_STATE_DIR "/neo2-rc-spoof-spoof"
 #define N2_AIR          N2_STATE_DIR "/neo2-rc-air"
 #define N2_ALLOW_MANUAL N2_STATE_DIR "/neo2-rc-allow-manual"
+#define N2_CONF         N2_STATE_DIR "/neo2-rc.conf"
 #define N2_NEUTRAL_FRAMES 5
 #define N2_NEUTRAL_SPACING_MS 20
 
@@ -49,16 +51,20 @@ static rc_core_t g_core;
 static int g_log_fd = -1;
 static int g_injected;
 static unsigned long g_inj_ok, g_inj_err;
-static float g_aux; /* centered -1..1 from Bumblebee S1/S2 dial (CH7/CH8) */
+static float g_aux; /* centered -1..1 from controller aux dial(s) */
+static rc_profile_t g_profile;
+static int g_profile_ok;
 
 static int spoof_active(void)
 {
-    return access(N2_SPOOF, F_OK) == 0 && access(N2_KILL, F_OK) != 0;
+    return g_profile_ok && !strcmp(g_profile.identity, "rc171") &&
+           access(N2_SPOOF, F_OK) == 0 && access(N2_KILL, F_OK) != 0;
 }
 
 static int air_active(void)
 {
-    return spoof_active() && access(N2_AIR, F_OK) == 0;
+    return spoof_active() && !strcmp(g_profile.backend, "duss_0e00") &&
+           access(N2_AIR, F_OK) == 0;
 }
 
 static int manual_allowed(void)
@@ -203,6 +209,7 @@ static int inject_stick(const uint8_t payload[13])
     static uint16_t seq;
     if (!send_fn)
         send_fn = (int (*)(void *, void *))dlsym(RTLD_DEFAULT, "duss_event_send");
+    if (strcmp(g_profile.backend, "duss_0e00") != 0) return -1;
     void *client = NULL;
     if (!send_fn || !n2_duss_client(&client)) return -1;
     if (!logged_ready) {
@@ -214,7 +221,7 @@ static int inject_stick(const uint8_t payload[13])
     memset(&ev, 0, sizeof ev);
     ev.msg_id = 0x00010002u; /* cmd_set 0x01, cmd_id 0x02 */
     ev.machine = 0;
-    ev.host = 0x0e00;        /* Sparrow2/vt_gnd:0 HIGH_TRA injector */
+    ev.host = g_profile.duss_host; /* profile air host (default Sparrow2 0x0e00) */
     ev.attr = 0;             /* push, no ack */
     ev.seq = ++seq;
     ev.len = 13;
@@ -259,9 +266,10 @@ static int open_bumblebee(char *name_out, size_t name_len)
         struct input_id id;
         memset(&id, 0, sizeof id);
         int ok = ioctl(fd, EVIOCGNAME(sizeof name - 1), name) >= 0 &&
-                 strstr(name, "Bumblebee") &&
+                 strstr(name, g_profile.device_name) &&
                  ioctl(fd, EVIOCGID, &id) >= 0 &&
-                 id.vendor == 0x1209 && id.product == 0x4f54;
+                 id.vendor == g_profile.device_vid &&
+                 id.product == g_profile.device_pid;
         if (ok) {
             if (name_out) snprintf(name_out, name_len, "%s", name);
             n2_log("opened %s name=%s vid=%04x pid=%04x",
@@ -294,7 +302,7 @@ static void inject_safe_neutral(void)
     memset(&zero, 0, sizeof zero);
     zero.mode = RC_MODE_NORMAL;
     uint8_t payload[13];
-    rc_build_stick_payload(&zero, payload);
+    rc_build_stick_payload_ex(&zero, &g_profile.payload, payload);
     for (int i = 0; i < N2_NEUTRAL_FRAMES && g_run; i++) {
         inject_stick(payload);
         if (i + 1 < N2_NEUTRAL_FRAMES) usleep(N2_NEUTRAL_SPACING_MS * 1000);
@@ -307,10 +315,27 @@ static void *worker(void *arg)
     /* Android applies large timer slack to UI threads; without this a 2-5 ms
      * usleep() can sleep ~80-100 ms and cap injection at ~10 Hz. */
     prctl(PR_SET_TIMERSLACK, 1000UL, 0, 0, 0);
-    rc_config_t cfg;
-    rc_config_default(&cfg);
-    rc_core_init(&g_core, &cfg);
-    n2_log("neo2-rc-spoof observer init; waiting for Bumblebee");
+    rc_profile_default(&g_profile);
+    g_profile_ok = 1;
+    if (access(N2_CONF, F_OK) == 0) {
+        if (rc_profile_load(N2_CONF, &g_profile) != 0) {
+            g_profile_ok = 0;
+            n2_log("profile error: %s invalid; spoof/air disabled (fail-closed)",
+                   N2_CONF);
+        } else {
+            n2_log("profile loaded: %s", N2_CONF);
+        }
+    }
+    if (g_profile_ok) {
+        n2_log("profile: vid=%04x pid=%04x name=%s backend=%s identity=%s host=%04x stick_mode=%u modes=%u/%u/%u",
+               g_profile.device_vid, g_profile.device_pid,
+               g_profile.device_name, g_profile.backend, g_profile.identity,
+               g_profile.duss_host, g_profile.payload.stick_mode,
+               g_profile.payload.mode_normal, g_profile.payload.mode_sport,
+               g_profile.payload.mode_manual);
+    }
+    rc_core_init(&g_core, &g_profile.core);
+    n2_log("neo2-rc-spoof observer init; waiting for HID controller");
     int fd = open_bumblebee(NULL, 0);
     char devname[256] = "";
     if (fd >= 0) {
@@ -355,15 +380,13 @@ static void *worker(void *arg)
                     if (ev->type == EV_ABS) {
                         /* CH7/CH8 (ABS_THROTTLE/RUDDER) are the aux/dial inputs.
                          * Do NOT map SB (RC_AXIS_RZ) or stick axes to aux. */
-                        if (ev->code == RC_AXIS_THROTTLE ||
-                            ev->code == RC_AXIS_RUDDER) {
-                            g_aux = rc_norm_centered(ev->value, 0.03f);
+                        if (ev->code == g_profile.core.axis_aux1 ||
+                            ev->code == g_profile.core.axis_aux2) {
+                            g_aux = rc_norm_centered(ev->value,
+                                                     g_profile.core.deadband);
+                        } else {
+                            rc_core_set_abs(&g_core, ev->code, ev->value, now);
                         }
-                        if (ev->code == RC_AXIS_RZ)
-                            rc_core_set_abs(&g_core, ev->code, ev->value, now);
-                        else if (ev->code != RC_AXIS_THROTTLE &&
-                                 ev->code != RC_AXIS_RUDDER)
-                            rc_core_set_abs(&g_core, ev->code, ev->value, now);
                     } else if (ev->type == EV_KEY) {
                         uint32_t m = rc_key_to_mask((uint32_t)ev->code);
                         if (m) rc_core_set_key(&g_core, m, ev->value ? 1 : 0);
@@ -411,7 +434,7 @@ static void *worker(void *arg)
                     if (!manual_allowed() && tx.mode == RC_MODE_MANUAL)
                         tx.mode = RC_MODE_NORMAL;
                     uint8_t payload[13];
-                    rc_build_stick_payload(&tx, payload);
+                    rc_build_stick_payload_ex(&tx, &g_profile.payload, payload);
                     int r = inject_stick(payload);
                     if (r == 0 && !g_injected) {
                         n2_log("air injection started (air=1 allow_manual=%d)",
