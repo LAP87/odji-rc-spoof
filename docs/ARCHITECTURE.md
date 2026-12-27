@@ -1,5 +1,8 @@
 # Flexible architecture — adding drones, goggles and ELRS controllers
 
+See `NEW_TARGET_MAPPING.md` for the practical discovery/mapping runbook and
+`OPEN_DJI_HINTS.md` for OpenDJI reference paths.
+
 `odji-rc-spoof` is intentionally split into small replaceable layers. The
 safety FSM is shared; **controller input**, **goggle identity**, **air
 transport** and **payload byte map** are profile/adapter concerns.

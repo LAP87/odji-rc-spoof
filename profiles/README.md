@@ -61,6 +61,11 @@ Target/transport:
 | Non-HID ELRS/RF/CRSF/serial controllers | ❌ no input backend yet; would need a new input adapter in addition to a profile |
 | Standard DJI controllers (RC-N3/N2, Motion) | ❌ not this spoof path |
 
+## Mapping a new target
+
+See `docs/NEW_TARGET_MAPPING.md` for the full discovery/mapping runbook and
+`docs/OPEN_DJI_HINTS.md` for the exact OpenDJI findings/tools to read first.
+
 ## Adding a new input backend or air codec
 
 The architecture is intentionally split (see `docs/ARCHITECTURE.md`):

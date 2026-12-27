@@ -22,6 +22,10 @@ NOT yet live-tested on goggles/aircraft. It is NOT flight-safe.** Read
   fails closed.
 - **`docs/ARCHITECTURE.md`** — extension points for new controllers,
   goggles, drones and payload codecs.
+- **`docs/NEW_TARGET_MAPPING.md`** — step-by-step runbook for mapping a new
+  drone/goggles/controller with evidence template.
+- **`docs/OPEN_DJI_HINTS.md`** — index of relevant OpenDJI findings/tools and
+  grep seeds for each protocol/telemetry question.
 - **`tools/`** — host-side Bumblebee HID capture parser and tests.
 - **`docs/`** — adversarial review, safety case, gate checklist, flexible
   architecture / adapter guide.
