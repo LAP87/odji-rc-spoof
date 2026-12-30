@@ -69,6 +69,7 @@ The hardened mod is **fail-closed by default**:
 | `neo2-rc-spoof-spoof` | Enable RC3 identity/UI spoof (`rc171`). No air frames without it. |
 | `neo2-rc-air` | **Required in addition** to send `0x01/0x02` to host `0x0e00`. Absent = no aircraft stick/mode injection. |
 | `neo2-rc-allow-manual` | Allow Manual mode value `1`. Absent = Manual is clamped to Normal. |
+| `neo2-rc-buttons` | **Gate 3 bench only.** Enable mode-3 S13 button bits: SW1=C1, SW3 photo/start (short=bit0, long>=600ms=bit5), SW4 pause/stop (short=bit4, long>=600ms=bit7). C2 (`S10` bits7-6) is driven by the latching **SF/ARM** switch: mid `0x40` = stop, down `0x80` = start/run. SF must be cycled off→on with throttle low while already in Manual; arming in Normal then switching to Manual does not start; HID loss/kill/flag removal forces C2 mid. SW2 is unused (Bumblebee SW1–SW4 are momentary clicky buttons, not the real RC3 3-position C2 switch). Absent = zero button bytes. |
 | `rc-kill` | Immediate disable: force Normal/throttle-low safe-neutral burst, stop air injection. |
 | `neo2-rc.conf` | Optional strict profile (VID/PID/name, axes, payload mode map, backend, identity). Invalid profile = fail closed. |
 | `neo2-rc-spoof.log` / `.state` | Status/log (log is still append-only in this snapshot). |

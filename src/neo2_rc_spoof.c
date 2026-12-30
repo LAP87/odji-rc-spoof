@@ -41,6 +41,7 @@
 #define N2_SPOOF        N2_STATE_DIR "/neo2-rc-spoof-spoof"
 #define N2_AIR          N2_STATE_DIR "/neo2-rc-air"
 #define N2_ALLOW_MANUAL N2_STATE_DIR "/neo2-rc-allow-manual"
+#define N2_BUTTONS      N2_STATE_DIR "/neo2-rc-buttons"
 #define N2_CONF         N2_STATE_DIR "/neo2-rc.conf"
 #define N2_NEUTRAL_FRAMES 5
 #define N2_NEUTRAL_SPACING_MS 20
@@ -50,6 +51,7 @@ static pthread_t g_thread;
 static rc_core_t g_core;
 static int g_log_fd = -1;
 static int g_injected;
+static int g_local_started;
 static unsigned long g_inj_ok, g_inj_err;
 static float g_aux; /* centered -1..1 from controller aux dial(s) */
 static rc_profile_t g_profile;
@@ -70,6 +72,13 @@ static int air_active(void)
 static int manual_allowed(void)
 {
     return access(N2_ALLOW_MANUAL, F_OK) == 0;
+}
+
+/* Button-bit injection is separately opt-in (props-off / Gate 3 bench only).
+ * Without this flag bytes 10..12 stay in the previously verified state. */
+static int buttons_active(void)
+{
+    return air_active() && access(N2_BUTTONS, F_OK) == 0;
 }
 
 /* --- B1 identity spoof: interpose exported libapp_util getters ---------- */
@@ -142,6 +151,38 @@ int n2_gfsk_state(const void *self)
     return call_next_int("_ZNK11GfskManager12getGfskStateEv", (void *)self, 0);
 }
 
+/* Without an RF RC peer, dji_glasses periodically computes RCSignalPercent=0
+ * (Flag1=0, no Rc2Gls signal-quality push) and pushes 0 to the UI/OSD, which
+ * keeps the yellow "RC not connected" warning even though link status and
+ * RC_TYPE_RC171 are spoofed. Report a healthy signal while spoofing. */
+__attribute__((visibility("default")))
+unsigned char n2_rc_calc_signal(void *self, unsigned char rc2gls,
+                                unsigned char gls2uav)
+    __asm__("_ZN19RCConnectionHandler24calculateRcSignalPercentEhh");
+__attribute__((visibility("default")))
+unsigned char n2_rc_calc_signal(void *self, unsigned char rc2gls,
+                                unsigned char gls2uav)
+{
+    if (spoof_active()) return 100;
+    unsigned char (*fn)(void *, unsigned char, unsigned char) =
+        (unsigned char (*)(void *, unsigned char, unsigned char))
+        dlsym(RTLD_NEXT, "_ZN19RCConnectionHandler24calculateRcSignalPercentEhh");
+    return fn ? fn(self, rc2gls, gls2uav) : 0;
+}
+
+__attribute__((visibility("default")))
+unsigned char n2_rc_get_signal(void *self)
+    __asm__("_ZNK19RCConnectionHandler18getRCSignalPercentEv");
+__attribute__((visibility("default")))
+unsigned char n2_rc_get_signal(void *self)
+{
+    if (spoof_active()) return 100;
+    unsigned char (*fn)(void *) =
+        (unsigned char (*)(void *))dlsym(RTLD_NEXT,
+            "_ZNK19RCConnectionHandler18getRCSignalPercentEv");
+    return fn ? fn(self) : 0;
+}
+
 static void n2_log(const char *fmt, ...);
 
 /* Force the internal product type + push DeviceRCInfo once the spoof is
@@ -211,7 +252,17 @@ static int inject_stick(const uint8_t payload[13])
         send_fn = (int (*)(void *, void *))dlsym(RTLD_DEFAULT, "duss_event_send");
     if (strcmp(g_profile.backend, "duss_0e00") != 0) return -1;
     void *client = NULL;
-    if (!send_fn || !n2_duss_client(&client)) return -1;
+    if (!send_fn || !n2_duss_client(&client)) {
+        static int logged_fail;
+        if (!logged_fail) {
+            void **gm = (void **)dlsym(RTLD_DEFAULT,
+                "_ZN13GimbalManager9mInstanceE");
+            n2_log("air inject unavailable send_fn=%p gm_sym=%p gm=%p",
+                   (void *)send_fn, (void *)gm, gm ? (void *)*gm : NULL);
+            logged_fail = 1;
+        }
+        return -1;
+    }
     if (!logged_ready) {
         n2_log("Sparrow2 air client ready host=%x",
                (unsigned)*(uint16_t *)client);
@@ -230,6 +281,162 @@ static int inject_stick(const uint8_t payload[13])
     if (r == 0) g_inj_ok++;
     else g_inj_err++;
     return r;
+}
+
+/* UI-only path (verified on N3 2026-12-26/27): call
+ * SpecialManager::specialRemoteControl with a synthetic 13-byte DUSS event so
+ * the goggles UI/OSD sees an RC3 controller and populates Remote Controller
+ * settings. This local host path is UI/OSD/ARHome only and does not reach the
+ * aircraft; air frames remain separately gated by neo2-rc-air. */
+static int inject_local_ui(const uint8_t payload[13])
+{
+    static void *(*get_inst)(void);
+    static void (*special_rc)(void *, void *, void *, void *);
+    if (!get_inst)
+        get_inst = (void *(*)(void))dlsym(RTLD_DEFAULT,
+            "_ZN14SpecialManager11getInstanceEv");
+    if (!special_rc)
+        special_rc = (void (*)(void *, void *, void *, void *))dlsym(RTLD_DEFAULT,
+            "_ZN14SpecialManager20specialRemoteControlEP17duss_event_clientP10duss_eventPv");
+    if (!get_inst || !special_rc) return -1;
+    void *self = get_inst();
+    if (!self) return -1;
+    struct __attribute__((packed)) {
+        uint8_t hdr[20];
+        uint8_t payload[13];
+    } ev;
+    memset(&ev, 0, sizeof ev);
+    ev.hdr[0] = 2; /* cmd_id low byte, matches SpecialCmd::handleCmdReq check */
+    ev.hdr[0x10] = 13;
+    memcpy(ev.payload, payload, 13);
+    special_rc(self, NULL, ev.hdr, NULL);
+    return 0;
+}
+
+static void inject_local_safe_neutral(void)
+{
+    rc_state_t zero;
+    memset(&zero, 0, sizeof zero);
+    zero.mode = RC_MODE_NORMAL;
+    uint8_t payload[13];
+    rc_build_stick_payload_ex(&zero, &g_profile.payload, payload);
+    for (int i = 0; i < N2_NEUTRAL_FRAMES; i++)
+        (void)inject_local_ui(payload);
+}
+
+/* S13 mode-3 button bits (PR #129 / rc-gfsk-fpv3-sim, live-verified on G3):
+ *   S10 bits7-6 C2: 0x00 up / 0x40 mid / 0x80 down
+ *   S11 bit0 C1 pressed (idle 0x0c) -> 0x0d
+ *   S12 bit0 photo short / bit5 start long; bit4 pause short / bit7 stop long
+ * Bumblebee SW1..SW4 are momentary clicky buttons (not latching). SW2 is
+ * therefore NOT used as C2: holding it was only a bench start and releasing
+ * it immediately stopped the motors. On the real RC3 C2 is a 3-position
+ * switch; emulate C2 mid/down with the latching SF (ARM) switch instead:
+ *   - SF off: C2 = mid  (0x40) -> stop / disarmed
+ *   - SF on after an off->on edge with throttle low while already in Manual:
+ *     C2 = down (0x80) -> start / motor run
+ * Arming while in Normal then switching to Manual does NOT start; SF must be
+ * cycled off->on in Manual. HID loss/kill resets C2 to mid.
+ * SW1=C1, SW3=photo/start, SW4=pause/stop (short=120 ms pulse on release,
+ * long>=600 ms holds the long bit while held). */
+static struct {
+    int down, long_fired;
+    uint32_t t0, pulse_until;
+} g_btn_photo, g_btn_stop;
+static int g_c2_down, g_c2_arm_prev = -1, g_c2_logged = -1;
+
+static void buttons_reset(void)
+{
+    memset(&g_btn_photo, 0, sizeof g_btn_photo);
+    memset(&g_btn_stop, 0, sizeof g_btn_stop);
+    g_c2_down = 0;
+    g_c2_arm_prev = -1; /* first active sample captures held SF without arming */
+    g_c2_logged = -1;
+}
+
+static void buttons_update(uint32_t now, uint32_t buttons, int alive,
+                           int mode_manual, int armed, int arm_switch,
+                           uint8_t *s10, uint8_t *s11, uint8_t *s12bits)
+{
+    int c1 = (buttons & (1u << 0)) != 0;
+    int ph_down = (buttons & (1u << 2)) != 0;
+    int st_down = (buttons & (1u << 3)) != 0;
+    if (!alive) {
+        buttons_reset();
+        *s10 = 0x40;
+        *s11 = 0x0c;
+        *s12bits = 0;
+        return;
+    }
+    int raw_arm = armed && arm_switch;
+    if (!mode_manual || !raw_arm)
+        g_c2_down = 0;
+    else if (g_c2_arm_prev == 0)
+        g_c2_down = 1;
+    g_c2_arm_prev = raw_arm;
+    if (g_c2_down != g_c2_logged) {
+        n2_log("C2 %s (SF armed=%d mode_manual=%d)",
+               g_c2_down ? "DOWN" : "MID", armed, mode_manual);
+        g_c2_logged = g_c2_down;
+    }
+    *s10 = g_c2_down ? 0x80 : 0x40;
+    *s11 = (uint8_t)(0x0c | (c1 ? 0x01 : 0));
+    *s12bits = 0;
+    /* photo/start channel (SW3): short -> bit0, long -> bit5 */
+    if (ph_down && !g_btn_photo.down) {
+        g_btn_photo.down = 1;
+        g_btn_photo.long_fired = 0;
+        g_btn_photo.t0 = now;
+    }
+    if (g_btn_photo.down) {
+        if (ph_down) {
+            if (!g_btn_photo.long_fired &&
+                (uint32_t)(now - g_btn_photo.t0) >= 600) {
+                g_btn_photo.long_fired = 1;
+                n2_log("button photo/start LONG");
+            }
+            if (g_btn_photo.long_fired) *s12bits |= 0x20;
+        } else {
+            g_btn_photo.down = 0;
+            if (!g_btn_photo.long_fired) {
+                g_btn_photo.pulse_until = now + 120;
+                n2_log("button photo/start SHORT");
+            }
+        }
+    }
+    if ((int32_t)(g_btn_photo.pulse_until - now) > 0) *s12bits |= 0x01;
+
+    /* pause/stop channel (SW4): short -> bit4, long -> bit7 */
+    if (st_down && !g_btn_stop.down) {
+        g_btn_stop.down = 1;
+        g_btn_stop.long_fired = 0;
+        g_btn_stop.t0 = now;
+    }
+    if (g_btn_stop.down) {
+        if (st_down) {
+            if (!g_btn_stop.long_fired &&
+                (uint32_t)(now - g_btn_stop.t0) >= 600) {
+                g_btn_stop.long_fired = 1;
+                n2_log("button stop/pause LONG");
+            }
+            if (g_btn_stop.long_fired) *s12bits |= 0x80;
+        } else {
+            g_btn_stop.down = 0;
+            if (!g_btn_stop.long_fired) {
+                g_btn_stop.pulse_until = now + 120;
+                n2_log("button stop/pause SHORT");
+            }
+        }
+    }
+    if ((int32_t)(g_btn_stop.pulse_until - now) > 0) *s12bits |= 0x10;
+}
+
+static void apply_button_bits(uint8_t payload[13], uint8_t s10,
+                              uint8_t s11, uint8_t s12bits)
+{
+    payload[10] = s10;
+    payload[11] = s11;
+    payload[12] = (uint8_t)((payload[12] & 0x0c) | (s12bits & 0xb1));
 }
 
 static uint32_t mono_ms(void)
@@ -255,28 +462,51 @@ static void n2_log(const char *fmt, ...)
     (void)!write(g_log_fd, buf, (size_t)n);
 }
 
+static int read_text_file(const char *path, char *buf, size_t n)
+{
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    ssize_t r = read(fd, buf, n - 1);
+    close(fd);
+    if (r <= 0) return -1;
+    buf[r] = '\0';
+    char *p = buf;
+    while (*p == ' ' || *p == '\t') p++;
+    if (p != buf) memmove(buf, p, strlen(p) + 1);
+    char *e = buf + strlen(buf);
+    while (e > buf && (e[-1] == '\n' || e[-1] == '\r' ||
+                       e[-1] == ' ' || e[-1] == '\t')) *--e = '\0';
+    return 0;
+}
+
 static int open_bumblebee(char *name_out, size_t name_len)
 {
-    char path[64], name[256];
+    /* Read identity from sysfs instead of evdev EVIOCGNAME/EVIOCGID ioctls:
+     * on N3 Enforcing, dji_services is denied ioctl on /dev/input/eventN
+     * (tcontext device:s0), while open/read and sysfs reads are allowed. */
+    char path[64], spath[128], name[256], vbuf[32], pbuf[32];
     for (int i = 0; i < 32; i++) {
+        snprintf(spath, sizeof spath,
+                 "/sys/class/input/event%d/device/name", i);
+        if (read_text_file(spath, name, sizeof name) != 0) continue;
+        if (!strstr(name, g_profile.device_name)) continue;
+        snprintf(spath, sizeof spath,
+                 "/sys/class/input/event%d/device/id/vendor", i);
+        if (read_text_file(spath, vbuf, sizeof vbuf) != 0) continue;
+        snprintf(spath, sizeof spath,
+                 "/sys/class/input/event%d/device/id/product", i);
+        if (read_text_file(spath, pbuf, sizeof pbuf) != 0) continue;
+        uint32_t vid = (uint32_t)strtoul(vbuf, NULL, 16);
+        uint32_t pid = (uint32_t)strtoul(pbuf, NULL, 16);
+        if (vid != g_profile.device_vid || pid != g_profile.device_pid)
+            continue;
         snprintf(path, sizeof path, "/dev/input/event%d", i);
         int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0) continue;
-        memset(name, 0, sizeof name);
-        struct input_id id;
-        memset(&id, 0, sizeof id);
-        int ok = ioctl(fd, EVIOCGNAME(sizeof name - 1), name) >= 0 &&
-                 strstr(name, g_profile.device_name) &&
-                 ioctl(fd, EVIOCGID, &id) >= 0 &&
-                 id.vendor == g_profile.device_vid &&
-                 id.product == g_profile.device_pid;
-        if (ok) {
-            if (name_out) snprintf(name_out, name_len, "%s", name);
-            n2_log("opened %s name=%s vid=%04x pid=%04x",
-                   path, name, id.vendor, id.product);
-            return fd;
-        }
-        close(fd);
+        if (name_out) snprintf(name_out, name_len, "%s", name);
+        n2_log("opened %s name=%s vid=%04x pid=%04x",
+               path, name, vid, pid);
+        return fd;
     }
     return -1;
 }
@@ -303,6 +533,12 @@ static void inject_safe_neutral(void)
     zero.mode = RC_MODE_NORMAL;
     uint8_t payload[13];
     rc_build_stick_payload_ex(&zero, &g_profile.payload, payload);
+    if (access(N2_BUTTONS, F_OK) == 0) {
+        /* C2 mid stops an M-mode arm/C2 burst; no short/long button pulses. */
+        payload[10] = 0x40;
+        payload[11] = 0x0c;
+        payload[12] = (uint8_t)(payload[12] & 0x0c);
+    }
     for (int i = 0; i < N2_NEUTRAL_FRAMES && g_run; i++) {
         inject_stick(payload);
         if (i + 1 < N2_NEUTRAL_FRAMES) usleep(N2_NEUTRAL_SPACING_MS * 1000);
@@ -341,12 +577,24 @@ static void *worker(void *arg)
     if (fd >= 0) {
         /* name already logged; reopen not needed */
     }
-    uint32_t last_state_log = 0, last_scan = 0, last_inject = 0;
+    uint32_t last_state_log = 0, last_scan = 0, last_inject = 0, last_local = 0;
+    uint32_t worker_t0 = mono_ms();
+    int probe_done = 0;
     rc_state_t prev;
     memset(&prev, 0, sizeof prev);
     prev.mode = -1;
     while (g_run) {
         uint32_t now = mono_ms();
+        if (!probe_done && now - worker_t0 >= 2000) {
+            probe_done = 1;
+            void *sf = dlsym(RTLD_DEFAULT, "duss_event_send");
+            void **gm = (void **)dlsym(RTLD_DEFAULT,
+                "_ZN13GimbalManager9mInstanceE");
+            void *client = NULL;
+            int ok = n2_duss_client(&client);
+            n2_log("probe2s: send_fn=%p gm_sym=%p gm=%p client_ok=%d client=%p",
+                   sf, (void *)gm, gm ? *gm : NULL, ok, client);
+        }
         if (access(N2_KILL, F_OK) == 0) {
             rc_core_set_kill(&g_core, 1);
         } else {
@@ -428,6 +676,24 @@ static void *worker(void *arg)
 
         if (spoof_active()) {
             force_identity(now);
+            /* Drive the local UI/OSD path once the HID is present (same timing
+             * as the live-verified 2026-12-26 observer). Starting before UI /
+             * CommandManager init can create GimbalManager too early and leave
+             * its DUSS client slot null. This is UI-only; air frames remain
+             * gated by neo2-rc-air below. */
+            if ((fd >= 0 || g_local_started) && now - last_local >= 50) {
+                rc_state_t tx = prev;
+                if (!manual_allowed() && tx.mode == RC_MODE_MANUAL)
+                    tx.mode = RC_MODE_NORMAL;
+                uint8_t lpay[13];
+                rc_build_stick_payload_ex(&tx, &g_profile.payload, lpay);
+                if (inject_local_ui(lpay) == 0 && !g_local_started) {
+                    n2_log("local UI injection started (air=%d allow_manual=%d)",
+                           air_active(), manual_allowed());
+                    g_local_started = 1;
+                }
+                last_local = now;
+            }
             if (air_active()) {
                 if (fd >= 0 && now - last_inject >= 20) {
                     rc_state_t tx = prev;
@@ -435,10 +701,20 @@ static void *worker(void *arg)
                         tx.mode = RC_MODE_NORMAL;
                     uint8_t payload[13];
                     rc_build_stick_payload_ex(&tx, &g_profile.payload, payload);
+                    if (buttons_active()) {
+                        uint8_t s10, s11, s12b;
+                        buttons_update(now, prev.buttons, 1,
+                                       tx.mode == RC_MODE_MANUAL,
+                                       prev.armed, prev.arm_switch,
+                                       &s10, &s11, &s12b);
+                        apply_button_bits(payload, s10, s11, s12b);
+                    } else {
+                        buttons_reset();
+                    }
                     int r = inject_stick(payload);
                     if (r == 0 && !g_injected) {
-                        n2_log("air injection started (air=1 allow_manual=%d)",
-                               manual_allowed());
+                        n2_log("air injection started (air=1 allow_manual=%d buttons=%d)",
+                               manual_allowed(), buttons_active());
                         g_injected = 1;
                     }
                     last_inject = now;
@@ -446,20 +722,30 @@ static void *worker(void *arg)
                     /* HID link lost: safe-neutral burst (Normal/throttle low),
                      * then stop air injection. Inputs were already cleared by
                      * rc_core_set_link(0); stale sticks cannot return. */
+                    buttons_reset();
                     inject_safe_neutral();
                     g_injected = 0;
                     n2_log("HID lost; sent safe-neutral burst and stopped air injection");
                 }
             } else if (g_injected) {
+                buttons_reset();
                 inject_safe_neutral();
                 g_injected = 0;
                 n2_log("air flag removed; sent safe-neutral burst and stopped air injection");
             }
-        } else if (g_injected) {
-            /* Spoof disabled or rc-kill: safe-neutral burst in NORMAL mode. */
-            inject_safe_neutral();
-            g_injected = 0;
-            n2_log("spoof disabled; sent safe-neutral burst");
+        } else {
+            buttons_reset();
+            if (g_local_started) {
+                inject_local_safe_neutral();
+                g_local_started = 0;
+                n2_log("spoof disabled/rc-kill; local UI stopped with neutral");
+            }
+            if (g_injected) {
+                /* Spoof disabled or rc-kill: safe-neutral burst in NORMAL mode. */
+                inject_safe_neutral();
+                g_injected = 0;
+                n2_log("spoof disabled; sent safe-neutral burst");
+            }
         }
         usleep(5 * 1000);
     }
@@ -494,7 +780,7 @@ static int mod_register_menu(const char *label, odji_menu_cb cb, void *ud)
 
 static const odji_mod_t MOD = {
     .name = "neo2-rc-spoof",
-    .version = "0.3.0-hardened",
+    .version = "0.5.0-hardened",
     .api_version = ODJI_MOD_API_VERSION,
     .init = mod_init,
     .exit = mod_exit,
