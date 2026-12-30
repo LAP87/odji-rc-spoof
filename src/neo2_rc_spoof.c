@@ -42,6 +42,7 @@
 #define N2_AIR          N2_STATE_DIR "/neo2-rc-air"
 #define N2_ALLOW_MANUAL N2_STATE_DIR "/neo2-rc-allow-manual"
 #define N2_BUTTONS      N2_STATE_DIR "/neo2-rc-buttons"
+#define N2_FAILSAFE_RELEASE N2_STATE_DIR "/neo2-rc-failsafe-release"
 #define N2_CONF         N2_STATE_DIR "/neo2-rc.conf"
 #define N2_NEUTRAL_FRAMES 5
 #define N2_NEUTRAL_SPACING_MS 20
@@ -79,6 +80,14 @@ static int manual_allowed(void)
 static int buttons_active(void)
 {
     return air_active() && access(N2_BUTTONS, F_OK) == 0;
+}
+
+/* Opt-in test mode: on HID loss stop air injection immediately WITHOUT the
+ * safe-neutral burst, so the FC sees RC stream loss and its own failsafe
+ * (RTH/Hover/Landing per goggles settings) can be tested in the cage. */
+static int failsafe_release(void)
+{
+    return access(N2_FAILSAFE_RELEASE, F_OK) == 0;
 }
 
 /* --- B1 identity spoof: interpose exported libapp_util getters ---------- */
@@ -719,13 +728,20 @@ static void *worker(void *arg)
                     }
                     last_inject = now;
                 } else if (fd < 0 && g_injected) {
-                    /* HID link lost: safe-neutral burst (Normal/throttle low),
-                     * then stop air injection. Inputs were already cleared by
-                     * rc_core_set_link(0); stale sticks cannot return. */
+                    /* HID link lost: default is safe-neutral burst (Normal/
+                     * throttle low), then stop air injection. Inputs were
+                     * already cleared by rc_core_set_link(0); stale sticks
+                     * cannot return. With neo2-rc-failsafe-release present,
+                     * skip the burst so the FC's own RC-loss failsafe can be
+                     * tested in the cage. */
                     buttons_reset();
-                    inject_safe_neutral();
+                    if (failsafe_release()) {
+                        n2_log("HID lost; failsafe-release: stopped air injection without neutral burst");
+                    } else {
+                        inject_safe_neutral();
+                        n2_log("HID lost; sent safe-neutral burst and stopped air injection");
+                    }
                     g_injected = 0;
-                    n2_log("HID lost; sent safe-neutral burst and stopped air injection");
                 }
             } else if (g_injected) {
                 buttons_reset();
@@ -780,7 +796,7 @@ static int mod_register_menu(const char *label, odji_menu_cb cb, void *ud)
 
 static const odji_mod_t MOD = {
     .name = "neo2-rc-spoof",
-    .version = "0.5.0-hardened",
+    .version = "0.6.0-hardened",
     .api_version = ODJI_MOD_API_VERSION,
     .init = mod_init,
     .exit = mod_exit,

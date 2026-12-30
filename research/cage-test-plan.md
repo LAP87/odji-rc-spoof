@@ -1,0 +1,71 @@
+# Cage / first-flight test plan (Neo 2 + Bumblebee on N3)
+
+Draft 2026-12-30 for the next day. Props ON only inside a rigid cage /
+restraint; battery cutoff and observer ready. Start with props-off checks,
+then cage, then outdoor low-altitude.
+
+## Before any props-on test
+
+- Restore/verify `fswitch_selection_2_0=0x07` for stock, or set `0x00` only
+  with `neo2-rc-allow-manual` for Manual tests; read back via `0x03/F8`.
+- Required runtime flags for air tests: `neo2-rc-spoof-spoof` +
+  `neo2-rc-air` (+ `neo2-rc-buttons` for button bits, + `neo2-rc-allow-manual`
+  for Manual). Default HID loss sends safe-neutral burst; optional
+  `neo2-rc-failsafe-release` stops injection immediately for FC failsafe / RTH
+  testing.
+- Goggles settings: `Signal Lost Action` = RTH (or deliberately Hover/Landing
+  for a specific test); check Home Point/GNSS before outdoor; RTH altitude set;
+  max flight distance >= 30 m for Manual.
+- Keep N3 audio muted, single `dji_glasses`, cgroup moved; `/vendor` ro after
+  deploy; 19 `tg_*` intact.
+
+## Test matrix
+
+### A. Props-off (bench, no cage needed)
+
+1. **Normal/Sport CSC start** – SB in Normal (and Sport), `neo2-rc-air` on,
+   move both sticks to down-inward and down-outward; expect motor start via
+   CSC, release sticks, throttle down hold/CSC stop. `b32` motor states in OSD
+   raw log; no SF/C2 involved.
+2. **Arm guards** – already passed B8 (SF on in Normal then Manual does not
+   start; throttle high + SF on does not start).
+3. **Button mapping** – verify short presses against RC Bridge live mapping:
+   C2/SF = CH6 Start/Stop (down/mid), SW1 = C1, SW3 = Record/Photo
+   (`payload[12]` bit0), SW4 = Pause/RTH (`payload[12]` bit4). Avoid long
+   presses unless intentionally testing. Props off.
+4. **HID loss modes** – start motors in Manual props off; unplug Bumblebee:
+   - default: expect safe-neutral burst + motors stop (B7 evidence).
+   - with `neo2-rc-failsafe-release`: expect injection stops with no neutral
+     burst; observe whether FC exits Manual / enters failsafe or holds state.
+
+### B. Cage, props on, low throttle
+
+5. **Axis directions** – SF start in Manual, throttle low, small deflections
+   one axis at a time, observe actual tilt/rotation against stick:
+   - Roll right -> aircraft rolls right; left -> left.
+   - Pitch forward -> nose down; back -> nose up.
+   - Yaw right -> yaw right; left -> left.
+   - Throttle up -> lift; low -> descend. Abort with SF off if wrong/unsafe.
+6. **SF off / kill** – in low hover/cage, SF off (C2 mid) should stop motors;
+   confirm whether it drops (kill) – do not treat as landing.
+7. **HID loss in air** – low hover in cage:
+   - default safe-neutral burst: observe descent/stop vs fall.
+   - `neo2-rc-failsafe-release`: observe if FC triggers failsafe; outside with
+     GPS/Home Point verify RTH/Hover/Landing behavior before relying on it.
+8. **`rc-kill` flag** – if reachable via host while linked, test at low hover;
+   otherwise rely on SF off/HID unplug + physical battery cutoff.
+
+### C. Outdoor only after cage passes
+
+- Start low (1-2 m), open flat area, observer, battery cutoff ready, no people
+  overhead; verify RTH/Home Point/ Signal Lost Action first with a controlled
+  low hover; keep Manual acro conservative.
+
+## Evidence
+
+- `/data/local/odji/neo2-rc-spoof.log`: button/C2/air/failsafe events,
+  `inj`, state lines.
+- `/data/local/odji/osd-hook.log` (+ raw log if raw hook deployed): flyc,
+  `b32`, flags, `LandStatus`, `go_home_status`.
+- `/blackbox/flight_record/DJIFlightRecord_*` (goggles) – v14 encrypted;
+  needs DJI OpenAPI API key to decode (see docs/SIDETRACKS.md).

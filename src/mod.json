@@ -1,7 +1,7 @@
 {
   "id": "neo2-rc-spoof",
   "name": "Neo 2 / Bumblebee RC spoof (hardened bench candidate)",
-  "version": "0.5.0-hardened",
+  "version": "0.6.0-hardened",
   "so": "mod_neo2_rc_spoof.so",
   "type": "app",
   "default": false,
