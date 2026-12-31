@@ -12,7 +12,9 @@ then cage, then outdoor low-altitude.
   `neo2-rc-air` (+ `neo2-rc-buttons` for button bits, + `neo2-rc-allow-manual`
   for Manual). Default HID loss sends safe-neutral burst; optional
   `neo2-rc-failsafe-release` stops injection immediately for FC failsafe / RTH
-  testing.
+  testing. `neo2-rc-handoff` (bench/cage only, untested) stops injection
+  without a safe-neutral burst and releases the spoof identity/link hooks so
+  stock detection can fall back to a real paired controller/Motion 3.
 - Goggles settings: `Signal Lost Action` = RTH (or deliberately Hover/Landing
   for a specific test); check Home Point/GNSS before outdoor; RTH altitude set;
   max flight distance >= 30 m for Manual.
@@ -54,6 +56,13 @@ then cage, then outdoor low-altitude.
      GPS/Home Point verify RTH/Hover/Landing behavior before relying on it.
 8. **`rc-kill` flag** – if reachable via host while linked, test at low hover;
    otherwise rely on SF off/HID unplug + physical battery cutoff.
+9. **Motion 3 handoff (`neo2-rc-handoff`, props off/cage only first)** – pair
+   Motion 3 to N3, spoof active with `neo2-rc-handoff`, verify the goggles
+   still receive Motion 3 at GFSK level; unplug Bumblebee and observe: mod must
+   log `HID lost; handoff`, send no neutral burst, clear fake link/type; verify
+   goggles re-detect `rc221`/Motion 3 and whether its sticks reach the aircraft.
+   Also test the failure case with Motion 3 off (expect FC RC-loss failsafe,
+   not held last sticks). Do not rely on this in flight until both are proven.
 
 ### C. Outdoor only after cage passes
 

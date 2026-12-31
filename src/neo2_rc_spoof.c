@@ -43,6 +43,7 @@
 #define N2_ALLOW_MANUAL N2_STATE_DIR "/neo2-rc-allow-manual"
 #define N2_BUTTONS      N2_STATE_DIR "/neo2-rc-buttons"
 #define N2_FAILSAFE_RELEASE N2_STATE_DIR "/neo2-rc-failsafe-release"
+#define N2_HANDOFF N2_STATE_DIR "/neo2-rc-handoff"
 #define N2_CONF         N2_STATE_DIR "/neo2-rc.conf"
 #define N2_NEUTRAL_FRAMES 5
 #define N2_NEUTRAL_SPACING_MS 20
@@ -57,11 +58,18 @@ static unsigned long g_inj_ok, g_inj_err;
 static float g_aux; /* centered -1..1 from controller aux dial(s) */
 static rc_profile_t g_profile;
 static int g_profile_ok;
+static volatile int g_handoff; /* latched HID-loss handoff to a real RC */
+static int g_identity_done;
+
+static int spoof_flag_present(void)
+{
+    return access(N2_SPOOF, F_OK) == 0 && access(N2_KILL, F_OK) != 0;
+}
 
 static int spoof_active(void)
 {
     return g_profile_ok && !strcmp(g_profile.identity, "rc171") &&
-           access(N2_SPOOF, F_OK) == 0 && access(N2_KILL, F_OK) != 0;
+           spoof_flag_present() && !g_handoff;
 }
 
 static int air_active(void)
@@ -88,6 +96,16 @@ static int buttons_active(void)
 static int failsafe_release(void)
 {
     return access(N2_FAILSAFE_RELEASE, F_OK) == 0;
+}
+
+/* Opt-in Motion 3 / real-RC handoff: on Bumblebee HID loss stop injecting
+ * WITHOUT a safe-neutral burst and release the identity/link interposers so
+ * goggles can fall back to a real paired controller (e.g. Motion 3). This is
+ * latched until the spoof flag is removed/re-added or the UI restarts; it is
+ * bench/cage-test only until live-verified. */
+static int handoff_enabled(void)
+{
+    return access(N2_HANDOFF, F_OK) == 0;
 }
 
 /* --- B1 identity spoof: interpose exported libapp_util getters ---------- */
@@ -202,9 +220,8 @@ static void n2_log(const char *fmt, ...);
  * retry at 1 Hz until updateRCProductType() stored type 6 at +0x12c. */
 static void force_identity(uint32_t now_ms)
 {
-    static int done;
     static uint32_t last_try;
-    if (done) return;
+    if (g_identity_done) return;
     if (last_try && now_ms - last_try < 1000) return;
     last_try = now_ms;
     void *(*get_inst)(void) = (void *(*)(void))dlsym(RTLD_DEFAULT,
@@ -214,12 +231,45 @@ static void force_identity(uint32_t now_ms)
     if (!get_inst || !upd) return;
     void *inst = get_inst();
     if (!inst) return;
-    if (*(volatile int *)((char *)inst + 0x12c) == 6) { done = 1; return; }
+    if (*(volatile int *)((char *)inst + 0x12c) == 6) {
+        g_identity_done = 1;
+        return;
+    }
     upd(inst, 6);
     if (*(volatile int *)((char *)inst + 0x12c) == 6) {
-        done = 1;
+        g_identity_done = 1;
         n2_log("identity pushed (type 6)");
     }
+}
+
+/* Called once after g_handoff is latched. Because spoof_active() is now false,
+ * our symbol wrappers forward to the stock implementations. Clear the forced
+ * RC link + cached type so stock GFSK/device-info detection can adopt the real
+ * Motion 3 (or whatever controller is actually linked). */
+static void release_spoof_for_handoff(void)
+{
+    void *(*get_rc)(void) = (void *(*)(void))dlsym(RTLD_DEFAULT,
+        "_ZN19RCConnectionHandler11getInstanceEv");
+    void (*set_link)(void *, int) = (void (*)(void *, int))dlsym(RTLD_NEXT,
+        "_ZN19RCConnectionHandler15setRCLinkStatusEb");
+    int old_type = -1, new_type = -1;
+    void *rc = (get_rc && set_link) ? get_rc() : NULL;
+    if (rc && set_link) {
+        set_link(rc, 0);
+    }
+    void *(*get_pt)(void) = (void *(*)(void))dlsym(RTLD_DEFAULT,
+        "_ZN20RCProductTypeManager11getInstanceEv");
+    void (*upd)(void *, int) = (void (*)(void *, int))dlsym(RTLD_DEFAULT,
+        "_ZN20RCProductTypeManager12updateRCInfoE7RC_TYPE");
+    void *inst = (get_pt && upd) ? get_pt() : NULL;
+    if (inst && upd) {
+        old_type = *(volatile int *)((char *)inst + 0x12c);
+        upd(inst, 0); /* unknown/none; stock detection re-adopts real RC */
+        new_type = *(volatile int *)((char *)inst + 0x12c);
+    }
+    g_identity_done = 0;
+    n2_log("handoff: released spoof hooks (rc_link=0, cached type %d->%d; real RC detection resumed)",
+           old_type, new_type);
 }
 
 /* Live-verified 2026-12-27 air path: send DUSS 0x01/0x02 (13-byte RC payload)
@@ -595,6 +645,10 @@ static void *worker(void *arg)
     prev.mode = -1;
     while (g_run) {
         uint32_t now = mono_ms();
+        if (g_handoff && access(N2_SPOOF, F_OK) != 0) {
+            g_handoff = 0;
+            n2_log("handoff cleared (spoof flag removed); spoof hooks re-armed");
+        }
         if (!probe_done && now - worker_t0 >= 2000) {
             probe_done = 1;
             void *sf = dlsym(RTLD_DEFAULT, "duss_event_send");
@@ -684,6 +738,18 @@ static void *worker(void *arg)
             have_last = 1;
         }
 
+        if (spoof_active() && fd < 0 && handoff_enabled() &&
+            (g_injected || g_local_started)) {
+            /* Bumblebee disappeared with handoff opt-in: do NOT send a
+             * safe-neutral burst (it could fight the incoming real RC), stop
+             * all spoof injection and let stock controller detection resume. */
+            buttons_reset();
+            g_handoff = 1;
+            g_injected = 0;
+            g_local_started = 0;
+            n2_log("HID lost; handoff: stopped air/UI injection without neutral burst; releasing spoof hooks for real RC/Motion 3");
+            release_spoof_for_handoff();
+        }
         if (spoof_active()) {
             force_identity(now);
             /* Drive the local UI/OSD path once the HID is present (same timing
@@ -797,7 +863,7 @@ static int mod_register_menu(const char *label, odji_menu_cb cb, void *ud)
 
 static const odji_mod_t MOD = {
     .name = "neo2-rc-spoof",
-    .version = "0.6.1-hardened",
+    .version = "0.7.0-handoff",
     .api_version = ODJI_MOD_API_VERSION,
     .init = mod_init,
     .exit = mod_exit,
