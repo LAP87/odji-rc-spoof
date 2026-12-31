@@ -59,6 +59,7 @@ static float g_aux; /* centered -1..1 from controller aux dial(s) */
 static rc_profile_t g_profile;
 static int g_profile_ok;
 static volatile int g_handoff; /* latched HID-loss handoff to a real RC */
+static volatile int g_hid_online; /* Bumblebee evdev currently open */
 static int g_identity_done;
 
 static int spoof_flag_present(void)
@@ -66,10 +67,15 @@ static int spoof_flag_present(void)
     return access(N2_SPOOF, F_OK) == 0 && access(N2_KILL, F_OK) != 0;
 }
 
-static int spoof_active(void)
+static int spoof_identity_active(void)
 {
     return g_profile_ok && !strcmp(g_profile.identity, "rc171") &&
            spoof_flag_present() && !g_handoff;
+}
+
+static int spoof_active(void)
+{
+    return spoof_identity_active();
 }
 
 static int air_active(void)
@@ -125,7 +131,7 @@ int n2_rc_get_type(void *self) __asm__("_ZN20RCProductTypeManager9getRCTypeEv");
 __attribute__((visibility("default")))
 int n2_rc_get_type(void *self)
 {
-    if (spoof_active()) return 6; /* rc171 = FPV RC3 */
+    if (spoof_identity_active()) return 6; /* rc171 = FPV RC3 */
     return call_next_int("_ZN20RCProductTypeManager9getRCTypeEv", self, 0);
 }
 
@@ -134,7 +140,7 @@ int n2_rc_type_valid(void *self) __asm__("_ZN20RCProductTypeManager13isRCTypeVal
 __attribute__((visibility("default")))
 int n2_rc_type_valid(void *self)
 {
-    if (spoof_active()) return 1;
+    if (spoof_identity_active()) return 1;
     return call_next_int("_ZN20RCProductTypeManager13isRCTypeValidEv", self, 0);
 }
 
@@ -143,7 +149,7 @@ int n2_rc_is_standard(void *self) __asm__("_ZN20RCProductTypeManager20isStandard
 __attribute__((visibility("default")))
 int n2_rc_is_standard(void *self)
 {
-    if (spoof_active()) return 0;
+    if (spoof_identity_active()) return 0;
     return call_next_int("_ZN20RCProductTypeManager20isStandardControllerEv", self, 0);
 }
 
@@ -152,7 +158,7 @@ int n2_rc_link_status(void *self) __asm__("_ZN19RCConnectionHandler15getRcLinkSt
 __attribute__((visibility("default")))
 int n2_rc_link_status(void *self)
 {
-    if (spoof_active()) return 1;
+    if (spoof_identity_active()) return g_hid_online ? 1 : 0;
     return call_next_int("_ZN19RCConnectionHandler15getRcLinkStatusEv", self, 0);
 }
 
@@ -165,7 +171,7 @@ void n2_rc_set_link(void *self, int connected) __asm__("_ZN19RCConnectionHandler
 __attribute__((visibility("default")))
 void n2_rc_set_link(void *self, int connected)
 {
-    if (spoof_active()) connected = 1;
+    if (spoof_identity_active()) connected = g_hid_online ? 1 : 0;
     void (*fn)(void *, int) = (void (*)(void *, int))dlsym(RTLD_NEXT,
         "_ZN19RCConnectionHandler15setRCLinkStatusEb");
     if (fn) fn(self, connected);
@@ -176,7 +182,7 @@ int n2_gfsk_state(const void *self) __asm__("_ZNK11GfskManager12getGfskStateEv")
 __attribute__((visibility("default")))
 int n2_gfsk_state(const void *self)
 {
-    if (spoof_active()) return 4; /* connected/rf-up state */
+    if (spoof_identity_active()) return g_hid_online ? 4 : 0;
     return call_next_int("_ZNK11GfskManager12getGfskStateEv", (void *)self, 0);
 }
 
@@ -192,7 +198,7 @@ __attribute__((visibility("default")))
 unsigned char n2_rc_calc_signal(void *self, unsigned char rc2gls,
                                 unsigned char gls2uav)
 {
-    if (spoof_active()) return 100;
+    if (spoof_identity_active()) return g_hid_online ? 100 : 0;
     unsigned char (*fn)(void *, unsigned char, unsigned char) =
         (unsigned char (*)(void *, unsigned char, unsigned char))
         dlsym(RTLD_NEXT, "_ZN19RCConnectionHandler24calculateRcSignalPercentEhh");
@@ -205,7 +211,7 @@ unsigned char n2_rc_get_signal(void *self)
 __attribute__((visibility("default")))
 unsigned char n2_rc_get_signal(void *self)
 {
-    if (spoof_active()) return 100;
+    if (spoof_identity_active()) return g_hid_online ? 100 : 0;
     unsigned char (*fn)(void *) =
         (unsigned char (*)(void *))dlsym(RTLD_NEXT,
             "_ZNK19RCConnectionHandler18getRCSignalPercentEv");
@@ -708,6 +714,7 @@ static void *worker(void *arg)
                 }
             }
         }
+        g_hid_online = (fd >= 0) ? 1 : 0;
         rc_core_set_link(&g_core, fd >= 0);
         rc_core_update(&g_core, now, &prev);
         prev.aux = prev.failsafe ? 0.0f : g_aux;
@@ -810,6 +817,11 @@ static void *worker(void *arg)
                         inject_safe_neutral();
                         n2_log("HID lost; sent safe-neutral burst and stopped air injection");
                     }
+                    if (g_local_started) {
+                        inject_local_safe_neutral();
+                        g_local_started = 0;
+                        n2_log("HID lost; local UI neutral sent and injection stopped (link shown offline)");
+                    }
                     g_injected = 0;
                 }
             } else if (g_injected) {
@@ -865,7 +877,7 @@ static int mod_register_menu(const char *label, odji_menu_cb cb, void *ud)
 
 static const odji_mod_t MOD = {
     .name = "neo2-rc-spoof",
-    .version = "0.8.0-manualflight",
+    .version = "1.0.0-product",
     .api_version = ODJI_MOD_API_VERSION,
     .init = mod_init,
     .exit = mod_exit,
