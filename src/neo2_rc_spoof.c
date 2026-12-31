@@ -83,11 +83,13 @@ static int manual_allowed(void)
     return access(N2_ALLOW_MANUAL, F_OK) == 0;
 }
 
-/* Button-bit injection is separately opt-in (props-off / Gate 3 bench only).
- * Without this flag bytes 10..12 stay in the previously verified state. */
+/* Button-bit injection is opt-in for Normal/Sport bench tests. Manual mode
+ * always needs C2/SF start-stop, so neo2-rc-allow-manual implies buttons too
+ * (prevents the "SF never arms in Manual" footgun). */
 static int buttons_active(void)
 {
-    return air_active() && access(N2_BUTTONS, F_OK) == 0;
+    return air_active() &&
+           (access(N2_BUTTONS, F_OK) == 0 || manual_allowed());
 }
 
 /* Opt-in test mode: on HID loss stop air injection immediately WITHOUT the
@@ -863,7 +865,7 @@ static int mod_register_menu(const char *label, odji_menu_cb cb, void *ud)
 
 static const odji_mod_t MOD = {
     .name = "neo2-rc-spoof",
-    .version = "0.7.0-handoff",
+    .version = "0.8.0-manualflight",
     .api_version = ODJI_MOD_API_VERSION,
     .init = mod_init,
     .exit = mod_exit,
