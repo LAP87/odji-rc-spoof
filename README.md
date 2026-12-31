@@ -14,7 +14,7 @@ validation. **2026-12-31 evening:** N3 was updated to firmware `01.00.1500`
 `neo2_rc_spoof` (`mod.json`, offset `0x134` for fw1500, Tinkerglass loader) and
 installed/healthy on N3 (`identity pushed (type 6)`, `client_ok=1`); full
 Manual flags set in `/data/local/odji` (`spoof+air+allow-manual+buttons`).
-Tinkerglass boot start is currently off (`tg boot on` to enable). This remains
+Tinkerglass boot start is currently off (`tg boot on` to enable). Mod v1.1.0 adds a Tinkerglass console page with live toggles + help hints and a Home/status card (`enabled`, `air`, `manual`, `buttons`, `failsafe_release`, `handoff`); current config is enabled/air/manual/buttons on. This remains
 a rooted exploit-bootstrapped research product — **NOT certified flight-safe
 for other pilots yet.** Read
 [`docs/ADVERSARIAL_REVIEW.md`](docs/ADVERSARIAL_REVIEW.md) and

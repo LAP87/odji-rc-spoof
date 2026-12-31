@@ -30,6 +30,7 @@
 
 #ifdef N2_TG_MOD
 #include "tg.h"
+#include "tg_status.h"
 #else
 #include "api.h"
 #endif
@@ -69,9 +70,29 @@ static volatile int g_handoff; /* latched HID-loss handoff to a real RC */
 static volatile int g_hid_online; /* Bumblebee evdev currently open */
 static int g_identity_done;
 
+#ifdef N2_TG_MOD
+static const tg_host *g_tg_host;
+static char g_tg_status_path[256];
+static char g_tg_status_last[512];
+static int cfg_bool(const char *key, int def)
+{
+    char v[8];
+    if (!g_tg_host || g_tg_host->cfg_get(NULL, key, v, sizeof v) <= 0)
+        return def;
+    return v[0] == '1';
+}
+#define FLAG_CFG(key, path, def) (cfg_bool(key, def) && access(N2_KILL, F_OK) != 0)
+#else
+#define FLAG_CFG(key, path, def) (access(path, F_OK) == 0 && access(N2_KILL, F_OK) != 0)
+#endif
+
 static int spoof_flag_present(void)
 {
+#ifdef N2_TG_MOD
+    return cfg_bool("enabled", 1) && access(N2_KILL, F_OK) != 0;
+#else
     return access(N2_SPOOF, F_OK) == 0 && access(N2_KILL, F_OK) != 0;
+#endif
 }
 
 static int spoof_identity_active(void)
@@ -88,12 +109,12 @@ static int spoof_active(void)
 static int air_active(void)
 {
     return spoof_active() && !strcmp(g_profile.backend, "duss_0e00") &&
-           access(N2_AIR, F_OK) == 0;
+           FLAG_CFG("air", N2_AIR, 0);
 }
 
 static int manual_allowed(void)
 {
-    return access(N2_ALLOW_MANUAL, F_OK) == 0;
+    return FLAG_CFG("manual", N2_ALLOW_MANUAL, 0);
 }
 
 /* Button-bit injection is opt-in for Normal/Sport bench tests. Manual mode
@@ -102,7 +123,7 @@ static int manual_allowed(void)
 static int buttons_active(void)
 {
     return air_active() &&
-           (access(N2_BUTTONS, F_OK) == 0 || manual_allowed());
+           (FLAG_CFG("buttons", N2_BUTTONS, 0) || manual_allowed());
 }
 
 /* Opt-in test mode: on HID loss stop air injection immediately WITHOUT the
@@ -110,7 +131,7 @@ static int buttons_active(void)
  * (RTH/Hover/Landing per goggles settings) can be tested in the cage. */
 static int failsafe_release(void)
 {
-    return access(N2_FAILSAFE_RELEASE, F_OK) == 0;
+    return FLAG_CFG("failsafe_release", N2_FAILSAFE_RELEASE, 0);
 }
 
 /* Opt-in Motion 3 / real-RC handoff: on Bumblebee HID loss stop injecting
@@ -120,7 +141,7 @@ static int failsafe_release(void)
  * bench/cage-test only until live-verified. */
 static int handoff_enabled(void)
 {
-    return access(N2_HANDOFF, F_OK) == 0;
+    return FLAG_CFG("handoff", N2_HANDOFF, 0);
 }
 
 /* --- B1 identity spoof: interpose exported libapp_util getters ---------- */
@@ -620,6 +641,30 @@ static void inject_safe_neutral(void)
     }
 }
 
+#ifdef N2_TG_MOD
+static void tg_status_update(void)
+{
+    if (!g_tg_status_path[0]) return;
+    int sp = spoof_identity_active();
+    int air = air_active();
+    int man = manual_allowed();
+    int btn = buttons_active();
+    char self[64], text[512], detail[160];
+    tg_status_self(self, sizeof self);
+    snprintf(detail, sizeof detail, "air=%s manual=%s buttons=%s hid=%s",
+             air ? "on" : "off", man ? "on" : "off",
+             btn ? "on" : "off", g_hid_online ? "open" : "waiting");
+    const char *tone = !sp ? "grey" : (g_hid_online ? "green" : "amber");
+    const char *value = !sp ? "Spoof off" : (g_hid_online ? "HID online" : "Waiting for HID");
+    snprintf(text, sizeof text,
+             "%stone=%s\ntag=%s\nvalue=%s\ndetail=%s\nshort=RC\n",
+             self, tone, sp ? (air ? "AIR" : "UI") : "-", value, detail);
+    if (strcmp(text, g_tg_status_last) == 0) return;
+    if (tg_status_store(g_tg_status_path, text) == 0)
+        snprintf(g_tg_status_last, sizeof g_tg_status_last, "%s", text);
+}
+#endif
+
 static void *worker(void *arg)
 {
     (void)arg;
@@ -743,6 +788,9 @@ static void *worker(void *arg)
         if (log_changed || log_beat) {
             if (diff) last_state_log = now;
             if (log_beat) last_heartbeat = now;
+#ifdef N2_TG_MOD
+            tg_status_update();
+#endif
             n2_log("st valid=%d fs=%d armed=%d sw=%d mode=%d "
                    "r=%.3f p=%.3f t=%.3f y=%.3f g=%.3f btn=%08x "
                    "inj=%lu err=%lu",
@@ -880,10 +928,14 @@ TG_MOD("neo2_rc_spoof");
 
 __attribute__((visibility("default"))) int tg_mod_init(const tg_host *host)
 {
-    (void)host;
+    g_tg_host = host;
+    char run[200];
+    if (host && host->path(TG_PATH_KIND_RUN, NULL, run, sizeof run) > 0)
+        snprintf(g_tg_status_path, sizeof g_tg_status_path, "%s/" TG_HOME_STATUS, run);
     if (mod_init() != 0) return -1;
+    tg_status_update();
     n2_log("neo2-rc-spoof Tinkerglass mod %s started (offset=0x%x state=%s)",
-           "1.0.0-product", N2_IDENTITY_OFFSET, N2_STATE_DIR);
+           "1.1.0", N2_IDENTITY_OFFSET, N2_STATE_DIR);
     return 0;
 }
 #else

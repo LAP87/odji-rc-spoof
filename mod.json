@@ -4,12 +4,15 @@
   "sdk": "^1.10.0",
   "id": "neo2_rc_spoof",
   "name": "Neo 2 RC Spoof",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "summary": "Use a Jumper Bumblebee USB-HID (ELRS) radio as a spoofed DJI FPV Remote Controller 3 for Neo 2 on Goggles N3.",
-  "description": "Preload mod for dji_glasses: reads the Bumblebee USB HID (VID 1209:4f54) from evdev, spoofs FPV RC3 identity (rc171/type 6) and injects 13-byte RC frames to the Neo 2 O4 path via Sparrow2 HIGH_TRA (0x0e00). Supports Normal/Sport/Manual (FC fswitch_selection_2_0=0x00 for Manual), CSC start/stop, latching SF->C2 Manual start/stop, SW4 Pause/RTH, safe-neutral HID-loss burst, truthful offline link/signal on HID loss, and optional opt-in Motion 3 handoff (untested). Manual profile via /data/local/odji flags: neo2-rc-spoof-spoof + neo2-rc-air + neo2-rc-allow-manual (+ buttons in old builds). Research/alpha; keep physical battery cutoff.",
+  "description": "Preload mod for dji_glasses: reads the Bumblebee USB HID (VID 1209:4f54) from evdev, spoofs FPV RC3 identity (rc171/type 6) and injects 13-byte RC frames to the Neo 2 O4 path via Sparrow2 HIGH_TRA (0x0e00). Supports Normal/Sport/Manual (FC fswitch_selection_2_0=0x00 for Manual), CSC start/stop, latching SF->C2 Manual start/stop, SW4 Pause/RTH, safe-neutral HID-loss burst, truthful offline link/signal on HID loss, and optional opt-in Motion 3 handoff (untested). Manual profile via /data/local/odji flags: neo2-rc-spoof-spoof + neo2-rc-air + neo2-rc-allow-manual (+ buttons in old builds). Research/alpha; keep physical battery cutoff. Settings appear in More -> tinkerglass -> Mods -> Neo 2 RC Spoof with live toggles and safety hints.",
   "license": "MIT",
   "authors": [
-    { "name": "LAP87", "github": "https://github.com/LAP87" }
+    {
+      "name": "LAP87",
+      "github": "https://github.com/LAP87"
+    }
   ],
   "links": {
     "source": "https://github.com/LAP87/odji-rc-spoof"
@@ -38,5 +41,61 @@
         "-DN2_IDENTITY_OFFSET=0x134"
       ]
     }
+  },
+  "config": {
+    "enabled": {
+      "type": "bool",
+      "label": "Enable RC3 spoof",
+      "default": true,
+      "live": true,
+      "help": "Master switch. On: dji_glasses presents FPV RC3 (rc171/type 6) while the Bumblebee USB radio is open. Off: stock controller path."
+    },
+    "air": {
+      "type": "bool",
+      "label": "Send frames to aircraft (air)",
+      "default": false,
+      "live": true,
+      "help": "Off: UI/identity only, nothing is sent to the aircraft. On: injects 13-byte RC frames to Neo 2 O4 via Sparrow2 HIGH_TRA (0x0e00). Keep off for bench; props off or cage for first tests."
+    },
+    "manual": {
+      "type": "bool",
+      "label": "Allow Manual mode",
+      "default": false,
+      "live": true,
+      "help": "Allows SB Manual (mode 1) and automatically enables C2/SF start-stop and buttons. Requires FC fswitch_selection_2_0=0x00 (readback 00 28 66 5b fd 00). Manual is acro: props off or cage first."
+    },
+    "buttons": {
+      "type": "bool",
+      "label": "Enable C2/SF + buttons",
+      "default": false,
+      "live": true,
+      "help": "Enables SF->C2 start/stop and SW1/C1, SW3 photo/start, SW4 pause/RTH bits when not in Manual. In Manual this is always on when Allow Manual is on."
+    },
+    "failsafe_release": {
+      "type": "bool",
+      "label": "Cage test: skip neutral burst",
+      "default": false,
+      "live": true,
+      "help": "On HID loss stops injection immediately without the 5-frame safe-neutral burst so FC RC-loss failsafe/RTH acts. Cage/bench only; leave off for normal use."
+    },
+    "handoff": {
+      "type": "bool",
+      "label": "Cage test: handoff to Motion 3",
+      "default": false,
+      "live": true,
+      "help": "On HID loss releases spoof hooks (rc_link=0/type reset) toward a real controller/Motion 3. Not live-verified; keep Motion 3 off while flying with Bumblebee."
+    }
+  },
+  "home": {
+    "glyph": "signal",
+    "idle": "Off",
+    "hint": "Toggle Air/Manual in Mods; props off for bench",
+    "card": true,
+    "footer": "Neo2 RC"
+  },
+  "page": {
+    "status": true,
+    "idle": "Off",
+    "hint": "Configure Neo 2 RC Spoof; enable Air + Manual for flight"
   }
 }
