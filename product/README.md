@@ -8,6 +8,14 @@ verification still pending live N3 validation (2026-12-31).** This is a rooted
 research product; every DJI Goggles N3 path here depends on exploit-based root
 bootstrap (DCS/`sys_perf`). No official unlock/API exists.
 
+> **N3 firmware 01.00.1500 + Tinkerglass (2026-12-31):** the stock `/vendor`
+> overlay loader (`libodji_loader.so`/`mod_neo2_rc_spoof.so`) is gone on this
+> firmware. Use the native Tinkerglass mod in the repository root (`mod.json`,
+> id `neo2_rc_spoof`) and install with `pnpm tg dev push neo2_rc_spoof
+> --experimental --no-boot-start --yes` from the Tinkerglass checkout
+> (`mods-external/neo2_rc_spoof` symlink). The DCS-based installer below
+> applies only to legacy OpenDJI-loader N3 setups; it did not run on fw1500.
+
 ## What the product does
 
 - `mod_neo2_rc_spoof.so` (1.0.0-product): Bumblebee USB-HID → spoofed FPV RC3

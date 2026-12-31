@@ -1,5 +1,10 @@
 # `neo2-rc-spoof` mod (product snapshot `1.0.0-product`)
 
+Also builds as a Tinkerglass preload mod (`-DN2_TG_MOD`, manifest `mod.json`):
+`TG_MOD("neo2_rc_spoof")` + `tg_mod_init()`, fw1500 identity field offset
+`N2_IDENTITY_OFFSET=0x134` (fw1300 used `0x12c`). Installed and healthy on N3
+fw `01.01.1500` via Tinkerglass on 2026-12-31.
+
 `neo2_rc_spoof.c` is an `LD_PRELOAD` mod for `dji_glasses` (Android/aarch64
 bionic, API 28, NDK r27c) exporting `odji_mod_entry()` from `api.h`. It is
 profile-driven via optional `neo2-rc.conf` (`rc_profile.c/h`): controller

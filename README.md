@@ -9,8 +9,14 @@ bench, cage props-on Normal/Sport, Manual/SF bench tests). Product `1.0.0`
 (mod build13 `1.0.0-product`, truthful link-offline indicator, persistent
 service/install/uninstall in [`product/`](product/README.md)) is built and
 host-tested, staged for the next N3 deploy + cage failsafe/handoff/RTH
-validation. This remains a rooted exploit-bootstrapped research product —
-**NOT certified flight-safe for other pilots yet.** Read
+validation. **2026-12-31 evening:** N3 was updated to firmware `01.00.1500`
+(Tinkerglass `0.5.0-dev`); the mod was ported as native Tinkerglass preload
+`neo2_rc_spoof` (`mod.json`, offset `0x134` for fw1500, Tinkerglass loader) and
+installed/healthy on N3 (`identity pushed (type 6)`, `client_ok=1`); full
+Manual flags set in `/data/local/odji` (`spoof+air+allow-manual+buttons`).
+Tinkerglass boot start is currently off (`tg boot on` to enable). This remains
+a rooted exploit-bootstrapped research product — **NOT certified flight-safe
+for other pilots yet.** Read
 [`docs/ADVERSARIAL_REVIEW.md`](docs/ADVERSARIAL_REVIEW.md) and
 [`docs/SAFETY.md`](docs/SAFETY.md) before touching hardware.
 

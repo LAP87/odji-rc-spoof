@@ -28,12 +28,19 @@
 #include <linux/input.h>
 #include <dlfcn.h>
 
+#ifdef N2_TG_MOD
+#include "tg.h"
+#else
 #include "api.h"
+#endif
 #include "rc_core.h"
 #include "rc_profile.h"
 
 #ifndef N2_STATE_DIR
-#define N2_STATE_DIR "/data/local/tmp/odji"
+#define N2_STATE_DIR "/data/local/odji"
+#endif
+#ifndef N2_IDENTITY_OFFSET
+#define N2_IDENTITY_OFFSET 0x12c
 #endif
 #define N2_LOG          N2_STATE_DIR "/neo2-rc-spoof.log"
 #define N2_STATE        N2_STATE_DIR "/neo2-rc-spoof.state"
@@ -207,14 +214,14 @@ unsigned char n2_rc_calc_signal(void *self, unsigned char rc2gls,
 
 __attribute__((visibility("default")))
 unsigned char n2_rc_get_signal(void *self)
-    __asm__("_ZNK19RCConnectionHandler18getRCSignalPercentEv");
+    __asm__("_ZN19RCConnectionHandler18getRCSignalPercentEv");
 __attribute__((visibility("default")))
 unsigned char n2_rc_get_signal(void *self)
 {
     if (spoof_identity_active()) return g_hid_online ? 100 : 0;
     unsigned char (*fn)(void *) =
         (unsigned char (*)(void *))dlsym(RTLD_NEXT,
-            "_ZNK19RCConnectionHandler18getRCSignalPercentEv");
+            "_ZN19RCConnectionHandler18getRCSignalPercentEv");
     return fn ? fn(self) : 0;
 }
 
@@ -225,7 +232,7 @@ static void n2_log(const char *fmt, ...);
  * rebuilds the RC product object, so calling it every second churns the
  * UI/EW forever; once is enough because our getters keep returning type 6.
  * At constructor time pushRCInfo()/CommandManager may not be ready yet, so
- * retry at 1 Hz until updateRCProductType() stored type 6 at +0x12c. */
+ * retry at 1 Hz until updateRCProductType() stored type 6 at N2_IDENTITY_OFFSET. */
 static void force_identity(uint32_t now_ms)
 {
     static uint32_t last_try;
@@ -239,12 +246,12 @@ static void force_identity(uint32_t now_ms)
     if (!get_inst || !upd) return;
     void *inst = get_inst();
     if (!inst) return;
-    if (*(volatile int *)((char *)inst + 0x12c) == 6) {
+    if (*(volatile int *)((char *)inst + N2_IDENTITY_OFFSET) == 6) {
         g_identity_done = 1;
         return;
     }
     upd(inst, 6);
-    if (*(volatile int *)((char *)inst + 0x12c) == 6) {
+    if (*(volatile int *)((char *)inst + N2_IDENTITY_OFFSET) == 6) {
         g_identity_done = 1;
         n2_log("identity pushed (type 6)");
     }
@@ -271,9 +278,9 @@ static void release_spoof_for_handoff(void)
         "_ZN20RCProductTypeManager12updateRCInfoE7RC_TYPE");
     void *inst = (get_pt && upd) ? get_pt() : NULL;
     if (inst && upd) {
-        old_type = *(volatile int *)((char *)inst + 0x12c);
+        old_type = *(volatile int *)((char *)inst + N2_IDENTITY_OFFSET);
         upd(inst, 0); /* unknown/none; stock detection re-adopts real RC */
-        new_type = *(volatile int *)((char *)inst + 0x12c);
+        new_type = *(volatile int *)((char *)inst + N2_IDENTITY_OFFSET);
     }
     g_identity_done = 0;
     n2_log("handoff: released spoof hooks (rc_link=0, cached type %d->%d; real RC detection resumed)",
@@ -868,6 +875,18 @@ static void mod_exit(void)
     g_run = 0;
 }
 
+#ifdef N2_TG_MOD
+TG_MOD("neo2_rc_spoof");
+
+__attribute__((visibility("default"))) int tg_mod_init(const tg_host *host)
+{
+    (void)host;
+    if (mod_init() != 0) return -1;
+    n2_log("neo2-rc-spoof Tinkerglass mod %s started (offset=0x%x state=%s)",
+           "1.0.0-product", N2_IDENTITY_OFFSET, N2_STATE_DIR);
+    return 0;
+}
+#else
 static int mod_register_menu(const char *label, odji_menu_cb cb, void *ud)
 {
     (void)cb; (void)ud;
@@ -888,3 +907,4 @@ ODJI_MOD_API_EXPORT const odji_mod_t *odji_mod_entry(void)
 {
     return &MOD;
 }
+#endif

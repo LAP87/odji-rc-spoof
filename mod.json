@@ -1,0 +1,42 @@
+{
+  "$schema": "https://tinkerglass.org/contract/mod.schema.json",
+  "schema": 3,
+  "sdk": "^1.10.0",
+  "id": "neo2_rc_spoof",
+  "name": "Neo 2 RC Spoof",
+  "version": "1.0.0",
+  "summary": "Use a Jumper Bumblebee USB-HID (ELRS) radio as a spoofed DJI FPV Remote Controller 3 for Neo 2 on Goggles N3.",
+  "description": "Preload mod for dji_glasses: reads the Bumblebee USB HID (VID 1209:4f54) from evdev, spoofs FPV RC3 identity (rc171/type 6) and injects 13-byte RC frames to the Neo 2 O4 path via Sparrow2 HIGH_TRA (0x0e00). Supports Normal/Sport/Manual (FC fswitch_selection_2_0=0x00 for Manual), CSC start/stop, latching SF->C2 Manual start/stop, SW4 Pause/RTH, safe-neutral HID-loss burst, truthful offline link/signal on HID loss, and optional opt-in Motion 3 handoff (untested). Manual profile via /data/local/odji flags: neo2-rc-spoof-spoof + neo2-rc-air + neo2-rc-allow-manual (+ buttons in old builds). Research/alpha; keep physical battery cutoff.",
+  "license": "MIT",
+  "authors": [
+    { "name": "LAP87", "github": "https://github.com/LAP87" }
+  ],
+  "links": {
+    "source": "https://github.com/LAP87/odji-rc-spoof"
+  },
+  "platforms": {
+    "zv300": "1.0.1500"
+  },
+  "maturity": "alpha",
+  "default": false,
+  "capabilities": [
+    "spoofs FPV Remote Controller 3 identity in dji_glasses",
+    "injects RC sticks/modes/buttons to Neo 2 O4 path via Sparrow2 HIGH_TRA",
+    "supports Bumblebee USB-HID ELRS radio on Goggles N3 OTG",
+    "requires rooted/permissive environment; not a flight-certified control solution"
+  ],
+  "build": {
+    "preload": {
+      "src": [
+        "src/neo2_rc_spoof.c",
+        "src/rc_core.c",
+        "src/rc_profile.c"
+      ],
+      "cflags": [
+        "-U_FORTIFY_SOURCE",
+        "-DN2_TG_MOD",
+        "-DN2_IDENTITY_OFFSET=0x134"
+      ]
+    }
+  }
+}
