@@ -8,9 +8,13 @@ then cage, then outdoor low-altitude.
 
 - Restore/verify `fswitch_selection_2_0=0x07` for stock, or set `0x00` only
   with `neo2-rc-allow-manual` for Manual tests; read back via `0x03/F8`.
+  Current Manual research rig keeps `0x00` permanently; boot routine verifies
+  `00 28 66 5b fd 00` and restores `0x07` only for stock handover.
 - Required runtime flags for air tests: `neo2-rc-spoof-spoof` +
-  `neo2-rc-air` (+ `neo2-rc-buttons` for button bits, + `neo2-rc-allow-manual`
-  for Manual). Default HID loss sends safe-neutral burst; optional
+  `neo2-rc-air` (+ `neo2-rc-buttons` for button bits in `0.7.0`, +
+  `neo2-rc-allow-manual` for Manual). In `0.8.0-manualflight`, allow-manual
+  auto-enables C2/SF/button bits (built/host-tested, pending deploy). Default
+  HID loss sends safe-neutral burst; optional
   `neo2-rc-failsafe-release` stops injection immediately for FC failsafe / RTH
   testing. `neo2-rc-handoff` (bench/cage only, untested) stops injection
   without a safe-neutral burst and releases the spoof identity/link hooks so
@@ -69,6 +73,29 @@ then cage, then outdoor low-altitude.
 - Start low (1-2 m), open flat area, observer, battery cutoff ready, no people
   overhead; verify RTH/Home Point/ Signal Lost Action first with a controlled
   low hover; keep Manual acro conservative.
+
+## Results 2026-12-31 (N3 fw1300 / Neo 2, builds 0.6.x/0.7.0)
+
+- **Passed:** Normal/Sport CSC start/stop props-off; SF/C2 latching start/stop
+  cycles in Manual props-off; arm guards; SW4 pause/RTH short press props-off;
+  HID unplug default safe-neutral burst stopped motors props-off.
+- **Cage props-on (small cage):** Normal CSC → EngineStart → AssistedTakeoff →
+  GPSAtti worked three times; FC auto/confirm landing occurred with checklist
+  "Auto landing..." and reasons 66, 27, 27 (`nfz state=1` during landings,
+  `fc nfz num=0`). Sport took off and flew briefly before hitting the cage wall
+  (impact detected; pilot attributed to small cage). Pilot visually verified
+  roll/pitch/yaw/throttle directions in cage.
+- **Manual/SF:** a later Manual test with `fswitch=0x00` + `allow-manual` but
+  **without `neo2-rc-buttons`** never armed on SF because C2 bits were not
+  injected; `0.8.0-manualflight` fixes this by making allow-manual enable
+  buttons/C2 automatically (not yet live-tested).
+- **Dual controller:** with Motion 3 active simultaneously, Bumblebee CSC and
+  AssistedTakeoff started motors but no lift occurred; after Bumblebee USB
+  unplug Motion 3 took over. `neo2-rc-handoff` flag was absent, so the handoff
+  branch was not exercised (default safe-neutral burst ran).
+- **Still open:** `neo2-rc-handoff` bench test with flag; `failsafe-release` /
+  RTH / in-flight HID loss; C1/record/shutter bits; gimbal dial; outdoor
+  failsafe verification; deploy of build12 + persistent boot routine.
 
 ## Evidence
 

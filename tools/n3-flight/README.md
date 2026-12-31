@@ -1,5 +1,7 @@
 # N3 persistent flight routine (Manual profile)
 
+**Status 2026-12-31: staged (DCS tar r46/r47), not yet deployed/live-tested.**
+
 Boot-hook scripts deployed to `/data/local/odji/` and `/data/dji/b.sh` via
 DCS tar (`odji_1300r46.tar`). On each cold boot the existing sys_perf hook
 executes `b.sh` in the DCS/root context:

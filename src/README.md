@@ -1,4 +1,4 @@
-# `neo2-rc-spoof` mod (hardened snapshot `0.3.0-hardened`)
+# `neo2-rc-spoof` mod (hardened snapshot `0.8.0-manualflight`)
 
 `neo2_rc_spoof.c` is an `LD_PRELOAD` mod for `dji_glasses` (Android/aarch64
 bionic, API 28, NDK r27c) exporting `odji_mod_entry()` from `api.h`. It is
@@ -28,14 +28,17 @@ hard-coded and cannot be bypassed.
   GimbalManager DUSS client) requires **both** `neo2-rc-spoof-spoof` and
   `neo2-rc-air`.
 - **Manual mode** (`payload[12] bits 2..3 = 1`) is clamped to Normal unless
-  `neo2-rc-allow-manual` exists.
+  `neo2-rc-allow-manual` exists. Since `0.8.0-manualflight`, allow-manual also
+  enables the C2/SF and button-bit path (same as `neo2-rc-buttons`), fixing the
+  "SF never arms in Manual" footgun; `0.7.0` required separate buttons flag.
 - On HID loss/kill/spoof disable/air-flag removal, sends a 5-frame safe-neutral
   burst (Normal, throttle low) at 20 ms spacing and stops air injection.
 - On link loss, `rc_core` clears raw axes/mode/arm state; reconnect stays
   fail-safe until fresh events arrive; held SF at boot does not arm.
-- No button bits are written to the air payload (`payload[11]=0`, button bits
-  in `payload[12]=0`; only mode bits set). Arm/Start/C1/C2/REC remain
-  unverified and disabled.
+- Button bits are disabled by default. `neo2-rc-buttons` (or
+  `neo2-rc-allow-manual` since `0.8.0`) enables mode-3 S13 bits: SF→C2
+  start/stop, SW1=C1, SW3 photo/start, SW4 pause/stop. C1/record/shutter and
+  customization bits are only partially live-verified; test new bits props-off.
 
 ## State files (default `/data/local/tmp/odji/`; override `-DN2_STATE_DIR=...`)
 
@@ -44,7 +47,10 @@ hard-coded and cannot be bypassed.
 | `neo2-rc-spoof-spoof` | Identity/UI spoof enable |
 | `neo2-rc-air` | Air `0x0e00` injection enable (in addition to spoof flag; backend must be `duss_0e00`) |
 | `neo2-rc.conf` | Optional strict profile file (see `profiles/README.md`, `docs/ARCHITECTURE.md`) |
-| `neo2-rc-allow-manual` | Permit Manual mode value 1 (otherwise Normal) |
+| `neo2-rc-allow-manual` | Permit Manual mode value 1 (otherwise Normal); also enables C2/SF/button bits in `0.8.0` |
+| `neo2-rc-buttons` | Enable mode-3 S13 button/C2 bits (still needed in `0.7.0` for Manual SF) |
+| `neo2-rc-failsafe-release` | HID loss skips safe-neutral burst for FC failsafe/RTH testing (untested in flight) |
+| `neo2-rc-handoff` | HID loss releases spoof hooks toward real RC/Motion 3 (code path not yet live-tested) |
 | `rc-kill` | Kill/disable: safe-neutral burst + stop |
 | `neo2-rc-spoof.log` | Append-only diagnostic log (unbounded in this snapshot) |
 | `neo2-rc-spoof.state` | Current canonical state snapshot |
@@ -69,5 +75,7 @@ OUT=../build sh build.sh                # NDK aarch64-linux-android28-clang
   `/dev/cpuctl/cgroup.procs` for ~50 Hz. The live N3 bench used
   `/data/local/odji` (because ADB `su` cannot traverse `/data/local/tmp/odji`);
   compile with `-DN2_STATE_DIR=/data/local/odji` if using that path.
-- This hardened source is host-tested and compiled but **not yet live-tested**
-  on goggles; treat as a props-off bench candidate only.
+- Hardened source through `0.7.0` is live-tested on N3 fw1300 + Neo 2
+  (props-off bench and small props-on cage). `0.8.0-manualflight` is built and
+  host-tested but awaits live deploy/validation; keep physical battery cutoff
+  and treat failsafe/RTH/handoff as unproven.

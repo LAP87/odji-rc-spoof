@@ -1,9 +1,10 @@
 # Safety rules and gate checklist — `odji-rc-spoof`
 
-**Read this before touching goggles or aircraft.** This project is bench
-research on software-only spoofing of a DJI FPV RC3 via rooted goggles. It is
-not approved for flight, and no software-only method here can be called 100%
-safe for flight (see `ADVERSARIAL_REVIEW.md`).
+**Read this before touching goggles or aircraft.** This project is rooted
+research on software-only spoofing of a DJI FPV RC3 via goggles. It has been
+live-tested on N3 fw1300 + Neo 2 (props-off bench and a small props-on cage),
+but it is not approved as a general flight solution and no software-only method
+here can be called 100% safe for flight (see `ADVERSARIAL_REVIEW.md`).
 
 ## Hard rules
 
@@ -14,8 +15,12 @@ safe for flight (see `ADVERSARIAL_REVIEW.md`).
   `0x0e00` unless `neo2-rc-air` exists in the state dir. Keep it absent for
   identity/UI/observer work.
 - **Manual is clamped to Normal by default.** Only create
-  `neo2-rc-allow-manual` for a props-off Manual mode test after confirming
-  FC `fswitch_selection_2_0=0x00` and ability to restore `0x07`.
+  `neo2-rc-allow-manual` deliberately; with Manual also verify FC
+  `fswitch_selection_2_0=0x00` (`0x03/F8` readback `00 28 66 5b fd 00`) and
+  know how to restore `0x07`. In `0.8.0-manualflight` allow-manual also enables
+  C2/SF button bits; in `0.7.0` the separate `neo2-rc-buttons` flag is needed.
+  Keep Motion 3 off while flying with Bumblebee (simultaneous controllers
+  prevented lift in the 2026-12-31 test).
 - **Profile file is not a safety bypass:** `neo2-rc.conf` can remap
   controller/target fields but cannot enable air/Manual or bypass `rc-kill`,
   `neo2-rc-air`, or `neo2-rc-allow-manual`. Malformed profile fails closed.
@@ -32,25 +37,29 @@ safe for flight (see `ADVERSARIAL_REVIEW.md`).
   files, test flags/state/logs when done.
 - **Do not overwrite/delete `/vendor/tg_*`**; back up original
   `/vendor/mod_neo2_rc_spoof.so` and restore it; leave `/vendor` read-only.
-- **Restore FC parameters after every test:** `fswitch_selection_2_0=0x07`
-  (read back via `0x03/F8`), `fpv_mode_type_0=0x00`,
-  `manual_limit_enable_0=0x01` unless a bench test explicitly says otherwise.
+- **FC parameters:** the current Manual research rig deliberately keeps
+  `fswitch_selection_2_0=0x00` (verified by boot routine); restore `0x07`
+  (read back via `0x03/F8`) only when returning to stock/non-Manual use.
+  Keep `fpv_mode_type_0=0x00`, `manual_limit_enable_0=0x01` unless a test
+  explicitly says otherwise.
 - **No hardware modification**, no extra receiver/FC inside Neo 2, no
   soldering; only software on goggles and Bumblebee USB HID/EdgeTX profile.
 
-## Status snapshot (2026-12-27)
+## Status snapshot (2026-12-31)
 
 | Area | Status | Notes |
 |---|---|---|
 | Offline rc_core / payload host tests | ✅ | `src/test_host.sh`; includes adversarial fixes |
 | Bumblebee HID + EdgeTX profile | ✅ host | Profile `Neo2`, RF off; all sticks/buttons/combos/dials verified on host HID |
-| Hardened mod live validation | ⚠️ not yet | Built with NDK r27c; old `0.2.0` was live bench-tested; hardened `0.3.0` must be props-off tested before trusting |
-| Mode switch over O4 | ✅ props off | Normal/Sport/Manual OSD verified with old code; FC `fswitch=0x00` then restored `0x07` |
-| Stick axes/directions on O4 | ❌ | Needs props-off/motors-blocked Gate B4 |
-| Arm/Start/Stop/C1/C2/REC bits | ❌ | No stock RC3 capture; button bits currently zero |
+| Hardened mod live validation | ✅ through `0.7.0` (build11) | Props-off bench + cage props-on Normal/Sport on N3 fw1300/Neo 2; `0.8.0-manualflight` built/host-tested, staged for deploy |
+| Mode switch over O4 | ✅ live | Normal/Sport/Manual OSD verified; Manual requires `fswitch=0x00`; cage Normal/Sport flown |
+| Stick axes/directions on O4 | ⚠️ pilot-visual | User visually witnessed directions in cage; not independently log-mapped axis-by-axis outdoors |
+| Arm/Start/Stop/CSC/SF/buttons | ⚠️ partial live | Normal/Sport CSC start/stop; SF/C2 latching start/stop props-off; arm guards; SW4 pause/RTH props-off observed; C1/record/customization bits still partial |
 | Gimbal dial over O4 | ❌ | CH7/CH8 mapped to single aux; air semantics unknown |
-| Failsafe on HID loss/UI crash/stop | ⚠️ partial | Old HID-loss neutral seen; hardened safe-neutral burst not live-tested; aircraft failsafe unproven |
-| Flight safety | ⛔ NO-GO | Use stock controller for real flight |
+| Failsafe on HID loss/UI crash/stop | ⚠️ partial | Default safe-neutral burst stopped motors props-off and at HID unplug; `failsafe-release`, in-flight HID loss, RTH and UI-crash failsafe unproven |
+| Motion 3 handoff / dual controller | ❌ | `neo2-rc-handoff` flag was absent during the 2026-12-31 unplug test (default burst ran); both controllers active prevented lift; do not fly with both |
+| Persistent boot / keep-awake routine | ⚠️ staged | `tools/n3-flight/` staged for deploy; relies on DCS/sys_perf hooks, root ADB/TCP 5555, forced otg_state and shutdown marker; not live-verified yet |
+| Flight safety | ⚠️ research only | Small cage/outdoor low-risk research with physical battery cutoff; not approved as a general/consumer flight solution |
 
 ## “100% safe” options
 
@@ -61,16 +70,19 @@ safe for flight (see `ADVERSARIAL_REVIEW.md`).
 3. **Grounded experimental test** — props off + motors blocked/restrained +
    physical battery cutoff; explicit flags; still not 100% against firmware
    bugs. Only for Gate B4/B5 evidence.
-4. **Flight** — no-go until Gate 0–4 evidence and explicit risk acceptance;
-   otherwise use RC-N3/DJI Fly or a real FPV RC3.
+4. **Flight** — only as explicit-risk research with physical cutoff, observer
+   and open area after failsafe/RTH/handoff validation; otherwise use RC-N3/DJI
+   Fly or a real FPV RC3.
 
 ## End-of-session cleanup checklist
 
-1. Remove `neo2-rc-air` and `neo2-rc-allow-manual`; touch `rc-kill`; stop air
+1. Remove `neo2-rc-air`, `neo2-rc-allow-manual`, `neo2-rc-buttons`,
+   `neo2-rc-handoff`, `neo2-rc-failsafe-release`; touch `rc-kill`; stop air
    injection; verify log shows neutral/stop.
 2. Restore `/vendor/mod_neo2_rc_spoof.so` original, md5 check, remount
    `/vendor` `ro`; verify `/vendor/tg_*` intact.
-3. Restore FC params and read back (`fswitch_selection_2_0=0x07` etc).
+3. For stock/uninstall restore FC params and read back
+   `fswitch_selection_2_0=0x07` (Manual research rig keeps `0x00`), etc.
 4. Stop/remove any agent daemon, DCS/sys_perf hooks, temp flags/state/logs,
    test mods; confirm `hooks=0`; keep only mute-only `mod_sounds` UI if
    desired, single instance.
