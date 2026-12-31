@@ -1,4 +1,4 @@
-# `neo2-rc-spoof` mod (hardened snapshot `0.8.0-manualflight`)
+# `neo2-rc-spoof` mod (product snapshot `1.0.0-product`)
 
 `neo2_rc_spoof.c` is an `LD_PRELOAD` mod for `dji_glasses` (Android/aarch64
 bionic, API 28, NDK r27c) exporting `odji_mod_entry()` from `api.h`. It is
@@ -11,11 +11,12 @@ hard-coded and cannot be bypassed.
 ## Behavior
 
 - Interposes RC identity getters to present **FPV RC3 (`rc171`, type 6)** while
-  `neo2-rc-spoof-spoof` exists and `rc-kill` does not:
+  `neo2-rc-spoof-spoof` exists, `rc-kill` does not, and handoff is not latched:
   `RCProductTypeManager::getRCType` (6), `isRCTypeValid` (1),
-  `isStandardController` (0), `RCConnectionHandler::getRcLinkStatus` (1),
-  `setRCLinkStatus` forced true, `GfskManager::getGfskState` (4), and forces
-  `updateRCInfo(6)`.
+  `isStandardController` (0), and forces `updateRCInfo(6)`.
+  `getRcLinkStatus`, `setRCLinkStatus`, `getGfskState`, `calculateRcSignalPercent`
+  and `getRCSignalPercent` report connected/4/100 **only while Bumblebee HID
+  evdev is actually open**; on HID loss they report offline/0 (truthful UI).
 - Reads Bumblebee evdev strictly (`VID 0x1209`, `PID 0x4f54`, name contains
   `Bumblebee`) and maps:
   - CH1 `ABS_X` roll, CH2 `ABS_Y` pitch, CH3 `ABS_Z` throttle,
@@ -32,7 +33,9 @@ hard-coded and cannot be bypassed.
   enables the C2/SF and button-bit path (same as `neo2-rc-buttons`), fixing the
   "SF never arms in Manual" footgun; `0.7.0` required separate buttons flag.
 - On HID loss/kill/spoof disable/air-flag removal, sends a 5-frame safe-neutral
-  burst (Normal, throttle low) at 20 ms spacing and stops air injection.
+  burst (Normal, throttle low) at 20 ms spacing and stops air injection; on
+  default HID loss also sends local UI neutral and stops local UI injection so
+  OSD shows offline/0 instead of stale sticks or synthetic link.
 - On link loss, `rc_core` clears raw axes/mode/arm state; reconnect stays
   fail-safe until fresh events arrive; held SF at boot does not arm.
 - Button bits are disabled by default. `neo2-rc-buttons` (or
@@ -76,6 +79,6 @@ OUT=../build sh build.sh                # NDK aarch64-linux-android28-clang
   `/data/local/odji` (because ADB `su` cannot traverse `/data/local/tmp/odji`);
   compile with `-DN2_STATE_DIR=/data/local/odji` if using that path.
 - Hardened source through `0.7.0` is live-tested on N3 fw1300 + Neo 2
-  (props-off bench and small props-on cage). `0.8.0-manualflight` is built and
-  host-tested but awaits live deploy/validation; keep physical battery cutoff
-  and treat failsafe/RTH/handoff as unproven.
+  (props-off bench and small props-on cage). `1.0.0-product` (build13) is built
+  and host-tested but awaits live deploy/validation; keep physical battery
+  cutoff and treat failsafe/RTH/handoff as unproven. See `product/README.md`.

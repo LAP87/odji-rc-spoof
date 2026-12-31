@@ -58,7 +58,8 @@ here can be called 100% safe for flight (see `ADVERSARIAL_REVIEW.md`).
 | Gimbal dial over O4 | ❌ | CH7/CH8 mapped to single aux; air semantics unknown |
 | Failsafe on HID loss/UI crash/stop | ⚠️ partial | Default safe-neutral burst stopped motors props-off and at HID unplug; `failsafe-release`, in-flight HID loss, RTH and UI-crash failsafe unproven |
 | Motion 3 handoff / dual controller | ❌ | `neo2-rc-handoff` flag was absent during the 2026-12-31 unplug test (default burst ran); both controllers active prevented lift; do not fly with both |
-| Persistent boot / keep-awake routine | ⚠️ staged | `tools/n3-flight/` staged for deploy; relies on DCS/sys_perf hooks, root ADB/TCP 5555, forced otg_state and shutdown marker; not live-verified yet |
+| Product package / boot / keep-awake | ⚠️ built, staged | `product/` v1.0.0: host install/uninstall, backups, USB-only root ADB (TCP ADB disabled), watchdog service, forced otg_state + shutdown marker, auto fswitch=0x00; still uses exploit DCS/sys_perf bootstrap; not live-deployed/verified yet |
+| UI link/signal truthfulness | ⚠️ code change, not live-tested | `1.0.0-product` reports RC link/signal offline on HID loss and stops local UI injection; while HID is open connected/100 % is synthetic; verify in cage |
 | Flight safety | ⚠️ research only | Small cage/outdoor low-risk research with physical battery cutoff; not approved as a general/consumer flight solution |
 
 ## “100% safe” options

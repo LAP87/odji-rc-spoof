@@ -5,10 +5,12 @@ USB-HID → FPV Remote Controller 3 (`rc171`) spoof → Neo 2 O4 stick/mode path
 
 **Status (2026-12-31): live-verified on DJI Goggles N3 (fw `01.00.1300` /
 build `38448`) + Neo 2 with hardened builds through `0.7.0-handoff` (props-off
-bench, cage props-on Normal/Sport, Manual/SF bench tests). `0.8.0-manualflight`
-and the persistent boot routine are built/host-tested and staged for the next
-deploy. This is still a rooted research rig with exploit-based boot hooks and
-unverified failsafe/RTH — **NOT a certified flight-safe product.** Read
+bench, cage props-on Normal/Sport, Manual/SF bench tests). Product `1.0.0`
+(mod build13 `1.0.0-product`, truthful link-offline indicator, persistent
+service/install/uninstall in [`product/`](product/README.md)) is built and
+host-tested, staged for the next N3 deploy + cage failsafe/handoff/RTH
+validation. This remains a rooted exploit-bootstrapped research product —
+**NOT certified flight-safe for other pilots yet.** Read
 [`docs/ADVERSARIAL_REVIEW.md`](docs/ADVERSARIAL_REVIEW.md) and
 [`docs/SAFETY.md`](docs/SAFETY.md) before touching hardware.
 
@@ -31,9 +33,12 @@ unverified failsafe/RTH — **NOT a certified flight-safe product.** Read
 - **`docs/OPEN_DJI_HINTS.md`** — index of relevant OpenDJI findings/tools and
   grep seeds for each protocol/telemetry question.
 - **`tools/`** — host-side Bumblebee HID capture parser and tests.
-- **`tools/n3-flight/`** — staged persistent N3 Manual-flight boot routine
-  (root ADB/USB, keep-awake, canonical flags, UI restart, automatic
-  `fswitch_selection_2_0=0x00` verification).
+- **`product/`** — installable product package: mod 1.0.0-product, root/ADB
+  USB-only bootstrap, watchdog service + keep-awake, canonical Manual/Normal
+  profiles, fswitch verifier, host install/uninstall (`deploy_n3.py`),
+  on-device backup/restore, cage failsafe verification plan.
+- **`tools/n3-flight/`** — earlier staged boot scripts (superseded by
+  `product/`).
 - **`docs/`** — adversarial review, safety case, gate checklist, flexible
   architecture / adapter guide.
 - **`research/`** — live findings, workplan and Bumblebee capture notes.
@@ -81,8 +86,12 @@ unverified failsafe/RTH — **NOT a certified flight-safe product.** Read
 - `neo2-rc-handoff` (Motion 3 fallback) is unverified; simultaneous Motion 3 +
   Bumblebee prevented lift in the 2026-12-31 test, so keep Motion 3 off while
   flying with Bumblebee.
-- `0.8.0-manualflight` (auto-enable C2/SF bits with `allow-manual`) is built and
-  host-tested but not yet live-tested; current N3 deploy is `0.7.0-handoff`.
+- **`1.0.0-product`** (truthful RC-offline on HID loss, auto C2/SF with
+  `allow-manual`, product installer/service) is built and host-tested but not
+  yet deployed/live-tested; current N3 deploy is `0.7.0-handoff`.
+- Product cage checks in `product/tests/cage-failsafe-plan.md` (default HID
+  loss + UI offline, failsafe-release, handoff, RTH, uninstall/restore) are
+  still pending live verification.
 - Any “100% safe flight” claim: **impossible with current evidence**;
   software-only kill is not proven, no dedicated arm DUML exists, and the
   stock air path accepts unauthenticated `0x01/0x02` push frames.
@@ -106,9 +115,10 @@ The hardened mod is **fail-closed by default**:
 Safety hardening added in this snapshot:
 
 - HID loss/kill/spoof-disable sends a short safe-neutral burst in **Normal**
-  with throttle low (not the previous Manual mode). Opt-in `neo2-rc-handoff`
-  instead skips the burst and releases spoof hooks for a real controller;
-  test props-off/cage first.
+  with throttle low (not the previous Manual mode). On HID loss the mod also
+  stops local UI injection and reports RC link/signal offline (0/0) instead of
+  synthetic connected/100 %. Opt-in `neo2-rc-handoff` instead skips the burst
+  and releases spoof hooks for a real controller; test props-off/cage first.
 - HID link loss clears inputs; reconnect cannot reuse stale stick deflections
   and stays fail-safe until fresh events arrive.
 - Initial SF state is captured without arming; arming requires off→on with
