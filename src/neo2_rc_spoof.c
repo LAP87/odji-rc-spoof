@@ -429,6 +429,7 @@ static void buttons_update(uint32_t now, uint32_t buttons, int alive,
                 n2_log("button stop/pause LONG");
             }
             if (g_btn_stop.long_fired) *s12bits |= 0x80;
+            else *s12bits |= 0x10; /* RC Bridge-style: bit4 active while held */
         } else {
             g_btn_stop.down = 0;
             if (!g_btn_stop.long_fired) {
@@ -796,7 +797,7 @@ static int mod_register_menu(const char *label, odji_menu_cb cb, void *ud)
 
 static const odji_mod_t MOD = {
     .name = "neo2-rc-spoof",
-    .version = "0.6.0-hardened",
+    .version = "0.6.1-hardened",
     .api_version = ODJI_MOD_API_VERSION,
     .init = mod_init,
     .exit = mod_exit,
