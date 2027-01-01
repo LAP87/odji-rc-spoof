@@ -4,9 +4,9 @@
   "sdk": "^1.10.0",
   "id": "fpv_rc3_spoof",
   "name": "FPV RC3 Spoofer",
-  "version": "1.2.0",
-  "summary": "Strict FPV Remote Controller 3 (RC3) identity spoofer and S13 stick/mode injector for DJI goggles; first target: Neo 2 + Goggles N3.",
-  "description": "Preload mod for dji_glasses: reads a USB-HID radio (default Jumper Bumblebee VID 1209:4f54) from evdev, spoofs FPV Remote Controller 3 identity (rc171/type 6) and injects 13-byte RC frames through the selected target profile. Built-in target neo2_n3 sends DUSS 0x01/0x02 to Sparrow2 HIGH_TRA (0x0e00) for Neo 2 on Goggles N3 fw 01.00.1500: Normal/Sport/Manual (FC fswitch_selection_2_0=0x00 for Manual), CSC start/stop, latching SF->C2 Manual start/stop, SW4 Pause/RTH, safe-neutral HID-loss burst, truthful offline link/signal on HID loss, and optional opt-in Motion 3 handoff (untested). More aircraft targets are loaded strictly from /data/local/odji/targets/<id>.conf. Legacy state flags (neo2-rc-spoof-spoof, neo2-rc-air, neo2-rc-allow-manual, neo2-rc-buttons) are retained for compatibility. Research/alpha; keep physical battery cutoff. Settings appear in More -> tinkerglass -> Mods -> FPV RC3 Spoofer with live toggles and safety hints.",
+  "version": "1.3.0",
+  "summary": "Strict FPV Remote Controller 3 (RC3) identity spoofer and S13 stick/mode injector for DJI goggles; targets for N3, Goggles 3 and Goggles 2 with Neo 2.",
+  "description": "Preload mod for dji_glasses: reads a USB-HID radio (default Jumper Bumblebee VID 1209:4f54) from evdev, spoofs FPV Remote Controller 3 identity (rc171/type 6) and injects 13-byte RC frames through the selected target profile. Built-ins: neo2_n3 (Neo 2 + Goggles N3 fw 01.00.1500, live-verified), neo2_g3 (Neo 2 + Goggles 3 fw 01.00.1600, experimental) and neo2_g2 (Neo 2 + Goggles 2 fw 01.15.0000, experimental). Normal/Sport/Manual (FC fswitch_selection_2_0=0x00 for Manual), CSC start/stop, latching SF->C2 Manual start/stop, SW4 Pause/RTH, safe-neutral HID-loss burst, truthful offline link/signal on HID loss, and optional opt-in Motion 3 handoff (untested). More aircraft targets are loaded strictly from /data/local/odji/targets/<id>.conf. Legacy state flags (neo2-rc-spoof-spoof, neo2-rc-air, neo2-rc-allow-manual, neo2-rc-buttons) are retained for compatibility. Research/alpha; keep physical battery cutoff. Settings appear in More -> tinkerglass -> Mods -> FPV RC3 Spoofer with live toggles and safety hints.",
   "license": "MIT",
   "authors": [
     {
@@ -18,7 +18,9 @@
     "source": "https://github.com/LAP87/odji-fpv-rc3-spoofer"
   },
   "platforms": {
-    "zv300": "1.0.1500"
+    "zv300": "1.0.1500",
+    "zv902": "1.0.1600",
+    "zv900": "1.15.0"
   },
   "maturity": "alpha",
   "default": false,
@@ -50,7 +52,7 @@
       "label": "Aircraft target profile",
       "default": "neo2_n3",
       "live": false,
-      "help": "Target profile id. Built-in neo2_n3 = Neo 2 + Goggles N3 fw 1.0.1500. Other ids load strictly from /data/local/odji/targets/<id>.conf; missing/invalid target fails closed (no spoof or air). Changing this reloads the mod."
+      "help": "Target profile id. Built-in neo2_n3 = Neo 2 + Goggles N3 fw 1.0.1500; neo2_g3 = Neo 2 + Goggles 3 fw 1.0.1600; neo2_g2 = Neo 2 + Goggles 2 fw 1.15.0 (G3/G2 experimental). Other ids load strictly from /data/local/odji/targets/<id>.conf; missing/invalid target fails closed (no spoof or air). Changing this reloads the mod."
     },
     "enabled": {
       "type": "bool",

@@ -17,16 +17,17 @@ enum {
     TP_FIRMWARE = 1u << 2,
     TP_BACKEND = 1u << 3,
     TP_IDENTITY = 1u << 4,
-    TP_IDENTITY_TYPE = 1u << 5,
-    TP_IDENTITY_OFFSET = 1u << 6,
-    TP_DUSS_HOST = 1u << 7,
-    TP_STICK_MODE = 1u << 8,
-    TP_MODE_NORMAL = 1u << 9,
-    TP_MODE_SPORT = 1u << 10,
-    TP_MODE_MANUAL = 1u << 11,
-    TP_BUTTONS = 1u << 12,
-    TP_MANUAL_FSWITCH = 1u << 13,
-    TP_ALL = (1u << 14) - 1u,
+    TP_IDENTITY_UPDATE = 1u << 5,
+    TP_IDENTITY_TYPE = 1u << 6,
+    TP_IDENTITY_OFFSET = 1u << 7,
+    TP_DUSS_HOST = 1u << 8,
+    TP_STICK_MODE = 1u << 9,
+    TP_MODE_NORMAL = 1u << 10,
+    TP_MODE_SPORT = 1u << 11,
+    TP_MODE_MANUAL = 1u << 12,
+    TP_BUTTONS = 1u << 13,
+    TP_MANUAL_FSWITCH = 1u << 14,
+    TP_ALL = (1u << 15) - 1u,
 };
 
 static char *trim(char *s)
@@ -81,25 +82,55 @@ void rc_target_clear(rc_target_t *t)
     memset(t, 0, sizeof *t);
 }
 
+static void target_fill_common(rc_target_t *t)
+{
+    snprintf(t->backend, sizeof t->backend, "duss_0e00");
+    snprintf(t->identity, sizeof t->identity, "rc171");
+    snprintf(t->identity_update, sizeof t->identity_update, "updateRCInfo");
+    t->identity_type = 6; /* FPV Remote Controller 3 */
+    t->duss_host = 0x0e00;
+    rc_payload_cfg_default(&t->payload);
+    snprintf(t->buttons, sizeof t->buttons, "rc3_s13");
+    t->manual_fswitch = 0x00; /* FC fswitch_selection_2_0=0x00 for Manual */
+}
+
 void rc_target_default(rc_target_t *t)
 {
     if (!t) return;
     rc_target_clear(t);
+    target_fill_common(t);
     snprintf(t->id, sizeof t->id, "neo2_n3");
     snprintf(t->platform, sizeof t->platform, "zv300");
     snprintf(t->firmware, sizeof t->firmware, "1.0.1500");
-    snprintf(t->backend, sizeof t->backend, "duss_0e00");
-    snprintf(t->identity, sizeof t->identity, "rc171");
-    t->identity_type = 6; /* FPV Remote Controller 3 */
 #ifdef N2_IDENTITY_OFFSET
     t->identity_offset = N2_IDENTITY_OFFSET;
 #else
     t->identity_offset = 0x134; /* N3 fw1500 */
 #endif
-    t->duss_host = 0x0e00;
-    rc_payload_cfg_default(&t->payload);
-    snprintf(t->buttons, sizeof t->buttons, "rc3_s13");
-    t->manual_fswitch = 0x00; /* FC fswitch_selection_2_0=0x00 for Manual */
+    t->_present = TP_ALL;
+}
+
+static void target_fill_neo2_g3(rc_target_t *t)
+{
+    rc_target_clear(t);
+    target_fill_common(t);
+    snprintf(t->id, sizeof t->id, "neo2_g3");
+    snprintf(t->platform, sizeof t->platform, "zv902");
+    snprintf(t->firmware, sizeof t->firmware, "1.0.1600");
+    t->identity_offset = 0x134; /* G3 fw1600 libapp_util getRCType/updateRCInfo */
+    t->_present = TP_ALL;
+}
+
+static void target_fill_neo2_g2(rc_target_t *t)
+{
+    rc_target_clear(t);
+    target_fill_common(t);
+    snprintf(t->id, sizeof t->id, "neo2_g2");
+    snprintf(t->platform, sizeof t->platform, "zv900");
+    snprintf(t->firmware, sizeof t->firmware, "1.15.0");
+    snprintf(t->identity_update, sizeof t->identity_update,
+             "updateRCProductType");
+    t->identity_offset = 0x114; /* G2 fw 10.00.81.98 getRCType field 276 */
     t->_present = TP_ALL;
 }
 
@@ -140,6 +171,10 @@ int rc_target_parse(const char *text, rc_target_t *t)
         } else if (!strcmp(k, "identity")) {
             if (copy_str(t->identity, sizeof t->identity, v) != 0) return -1;
             t->_present |= TP_IDENTITY;
+        } else if (!strcmp(k, "identity.update")) {
+            if (copy_str(t->identity_update, sizeof t->identity_update, v) != 0)
+                return -1;
+            t->_present |= TP_IDENTITY_UPDATE;
         } else if (!strcmp(k, "identity.type")) {
             if (parse_u32(v, 0, 15, &u) != 0) return -1;
             t->identity_type = (uint8_t)u;
@@ -196,6 +231,9 @@ int rc_target_validate(const rc_target_t *t)
         return -1;
     if (strcmp(t->identity, "rc171") && strcmp(t->identity, "none"))
         return -1;
+    if (strcmp(t->identity_update, "updateRCInfo") &&
+        strcmp(t->identity_update, "updateRCProductType"))
+        return -1;
     if (t->identity_type > 15) return -1;
     if (t->identity_offset > 0x100000 || (t->identity_offset & 3u) != 0)
         return -1;
@@ -228,8 +266,11 @@ int rc_target_resolve(const char *id, const char *dir, rc_target_t *t)
     if (!t) return -1;
     if (!id || !*id) id = RC_TARGET_DEFAULT_ID;
     if (!valid_id(id)) return -1;
-    int builtin = !strcmp(id, RC_TARGET_DEFAULT_ID);
-    if (builtin) rc_target_default(t);
+    int builtin = !strcmp(id, "neo2_n3") || !strcmp(id, "neo2_g3") ||
+                  !strcmp(id, "neo2_g2");
+    if (!strcmp(id, "neo2_n3")) rc_target_default(t);
+    else if (!strcmp(id, "neo2_g3")) target_fill_neo2_g3(t);
+    else if (!strcmp(id, "neo2_g2")) target_fill_neo2_g2(t);
     else rc_target_clear(t);
 
     int found = 0;
@@ -257,7 +298,9 @@ int rc_target_apply(const rc_target_t *t, rc_profile_t *p)
      * disable; everything else comes from the selected target profile. */
     if (!(p->has_backend && !strcmp(p->backend, "none")))
         snprintf(p->backend, sizeof p->backend, "%s", t->backend);
-    if (!(p->has_identity && !strcmp(p->identity, "none")))
-        snprintf(p->identity, sizeof p->identity, "%s", t->identity);
+    if (!(p->has_identity && !strcmp(p->identity, "none"))) {
+        if (strlen(t->identity) >= sizeof p->identity) return -1;
+        memcpy(p->identity, t->identity, strlen(t->identity) + 1);
+    }
     return 0;
 }

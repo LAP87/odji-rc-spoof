@@ -29,6 +29,7 @@ int main(void)
     assert(!strcmp(def.platform, "zv300"));
     assert(!strcmp(def.firmware, "1.0.1500"));
     assert(!strcmp(def.identity, "rc171"));
+    assert(!strcmp(def.identity_update, "updateRCInfo"));
     assert(def.identity_type == 6);
     assert(def.identity_offset == 0x134);
     assert(!strcmp(def.backend, "duss_0e00"));
@@ -51,6 +52,7 @@ int main(void)
     assert(!strcmp(from_file.firmware, def.firmware));
     assert(!strcmp(from_file.backend, def.backend));
     assert(!strcmp(from_file.identity, def.identity));
+    assert(!strcmp(from_file.identity_update, def.identity_update));
     assert(from_file.identity_type == def.identity_type);
     assert(from_file.identity_offset == def.identity_offset);
     assert(from_file.duss_host == def.duss_host);
@@ -68,6 +70,24 @@ int main(void)
     assert(!strcmp(r.id, "neo2_n3"));
     assert(rc_target_resolve("neo2_n3", "/nonexistent", &r) == 0);
     assert(rc_target_resolve("neo2_n3", "../targets", &r) == 0);
+    /* Built-in G3/G2 targets and their checked-in files. */
+    assert(rc_target_resolve("neo2_g3", NULL, &r) == 0);
+    assert(!strcmp(r.platform, "zv902") && !strcmp(r.firmware, "1.0.1600"));
+    assert(r.identity_offset == 0x134);
+    assert(!strcmp(r.identity_update, "updateRCInfo"));
+    assert(rc_target_resolve("neo2_g3", "../targets", &r) == 0);
+    assert(rc_target_resolve("neo2_g2", NULL, &r) == 0);
+    assert(!strcmp(r.platform, "zv900") && !strcmp(r.firmware, "1.15.0"));
+    assert(r.identity_offset == 0x114);
+    assert(!strcmp(r.identity_update, "updateRCProductType"));
+    assert(rc_target_resolve("neo2_g2", "../targets", &r) == 0);
+    char *g2txt = read_file("../targets/neo2_g2.conf");
+    rc_target_clear(&from_file);
+    assert(rc_target_parse(g2txt, &from_file) == 0);
+    assert(rc_target_validate(&from_file) == 0);
+    assert(from_file.identity_offset == 0x114);
+    assert(!strcmp(from_file.identity_update, "updateRCProductType"));
+    free(g2txt);
     /* Unknown/unsafe ids and missing external files fail closed. */
     assert(rc_target_resolve("avata2_n3", NULL, &r) < 0);
     assert(rc_target_resolve("../neo2_n3", NULL, &r) < 0);

@@ -64,18 +64,21 @@ A target profile owns the goggles/aircraft side and is selected by `target.id`
 (Tinkerglass config `target` or controller profile). Fields:
 
 - `target.id`, `target.platform`, `target.firmware` — identity/maturity scope
-- `identity` (`rc171|none`), `identity.type`, `identity.offset` — RC identity
-  interposition and firmware-specific object field offset
+- `identity` (`rc171|none`), `identity.update` (`updateRCInfo|updateRCProductType`),
+  `identity.type`, `identity.offset` — RC identity interposition, update API
+  and firmware-specific object field offset (valid byte at `offset+4`)
 - `backend` (`duss_0e00|none`), `duss.host` — air transport adapter/host
 - `payload.stick_mode`, `payload.mode.normal/sport/manual` — S13 byte map
 - `buttons.layout` (`rc3_s13|none`), `manual.fswitch_selection` — arm/button
   semantics and FC Manual gate expectation
 
-Built-in first target: **`neo2_n3`** (Neo 2 + Goggles N3 fw 1.0.1500; see
-`targets/neo2_n3.conf`). Additional ids load strictly from
-`/data/local/odji/targets/<id>.conf`; invalid/missing targets fail closed.
-Controller profiles may still force observer-only with explicit `backend=none`
-or `identity=none`.
+Built-in targets: **`neo2_n3`** (Neo 2 + Goggles N3 fw 1.0.1500, verified;
+`targets/neo2_n3.conf`), **`neo2_g3`** (Neo 2 + Goggles 3 fw 1.0.1600,
+experimental; `targets/neo2_g3.conf`) and **`neo2_g2`** (Neo 2 + Goggles 2 fw
+1.15.0000 / build 10.00.81.98, experimental; `targets/neo2_g2.conf`).
+Additional ids load strictly from `/data/local/odji/targets/<id>.conf`;
+invalid/missing targets fail closed. Controller profiles may still force
+observer-only with explicit `backend=none` or `identity=none`.
 
 ### 2. Core safety FSM (`src/rc_core.c/h`)
 
@@ -90,9 +93,11 @@ Shared across all targets; do not fork per drone:
 ### 3. Goggle / controller identity adapter
 
 `identity=rc171` interposes `RCProductTypeManager`/`RCConnectionHandler`/
-`GfskManager`; the object field offset is **target/firmware specific**
-(`neo2_n3` fw1500 = `0x134`; older fw1300 used `0x12c`). For Goggles 3 fw1400
-or another build:
+`GfskManager`; the object field offset and update call are **target/firmware
+specific** (`neo2_n3` fw1500 = `0x134` + `updateRCInfo`; older fw1300 used
+`0x12c`; `neo2_g3` fw1600 = `0x134` + `updateRCInfo`; `neo2_g2` fw
+10.00.81.98 = `0x114` + `updateRCProductType`/direct field/push, no
+`updateRCInfo`). For another build:
 
 - do **not** assume the offsets; re-derive symbols/offsets from that firmware
   build and put them in a target profile (`identity.offset`, `identity.type`);

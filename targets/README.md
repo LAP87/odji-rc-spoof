@@ -7,8 +7,13 @@ mode map, button layout and Manual gating.
 
 ## Built-in and external targets
 
-- `neo2_n3.conf` is the first target (Neo 2 + Goggles N3 fw 1.0.1500) and is
-  compiled in as the built-in default; it does not need a file on the goggles.
+- `neo2_n3.conf` is the first target (Neo 2 + Goggles N3 fw 1.0.1500), live
+  verified, compiled in as the built-in default; it does not need a file on the
+  goggles.
+- `neo2_g3.conf` (Neo 2 + Goggles 3 fw 1.0.1600) and `neo2_g2.conf` (Neo 2 +
+  Goggles 2 fw 1.15.0000 / build 10.00.81.98) are also built in. Their identity
+  path is static-RE mapped and loaded live (identity pushed), while air/Manual/
+  link/UI behavior still needs a props-off + Neo 2 live verification.
 - Additional target ids resolve strictly from
   `/data/local/odji/targets/<id>.conf` (or the configured target directory).
   The file must define every key below and `target.id` must match its filename.
@@ -19,11 +24,15 @@ mode map, button layout and Manual gating.
 ## Keys
 
 - `target.id` — `[a-z][a-z0-9_]{0,30}` (matches the filename without `.conf`)
-- `target.platform` — DJI platform id, e.g. `zv300`
+- `target.platform` — DJI platform id, e.g. `zv300`, `zv902`, `zv900`
 - `target.firmware` — verified formal firmware version, e.g. `1.0.1500`
 - `identity` — `rc171` (FPV RC3) or `none`
-- `identity.type` — RC_TYPE value passed to `updateRCInfo()` (6 for RC3)
-- `identity.offset` — object field offset for that firmware/build
+- `identity.update` — `updateRCInfo` (N3/G3; stores type + valid and pushes) or
+  `updateRCProductType` (G2 fw 10.00.81.98: product-type update + direct
+  type/valid field store at `offset`/`offset+4` + `pushRCInfo()`)
+- `identity.type` — RC_TYPE value (6 for RC3/RC171)
+- `identity.offset` — object field offset for that firmware/build (the valid
+  byte is at `offset+4`)
 - `backend` — `duss_0e00` or `none`
 - `duss.host` — DUSS host id, e.g. `0x0e00`
 - `payload.stick_mode` — payload byte 9 bits 2..4 (`0..7`)

@@ -2,9 +2,10 @@
  *
  * A controller profile (`neo2-rc.conf` / `fpv-rc3.conf`) maps the USB/HID
  * radio. A target profile describes what the goggles/aircraft side expects:
- * identity type/offset, DUSS host/backend, payload mode map, button layout
- * and Manual gating requirements. `neo2_n3` is built in; additional targets
- * are loaded strictly from `<target-dir>/<id>.conf` and fail closed.
+ * identity type/offset/update API, DUSS host/backend, payload mode map,
+ * button layout and Manual gating requirements. Built-ins: neo2_n3 (first),
+ * neo2_g3, neo2_g2; additional targets are loaded strictly from
+ * `<target-dir>/<id>.conf` and fail closed.
  */
 #ifndef RC_TARGET_H
 #define RC_TARGET_H
@@ -17,7 +18,7 @@
 #define RC_TARGET_PLATFORM_MAX 16
 #define RC_TARGET_FIRMWARE_MAX 24
 #define RC_TARGET_BACKEND_MAX 24
-#define RC_TARGET_IDENTITY_MAX 16
+#define RC_TARGET_IDENTITY_MAX 24
 #define RC_TARGET_BUTTONS_MAX 24
 
 /* manual.fswitch_selection value meaning "no FC fswitch requirement". */
@@ -29,8 +30,9 @@ typedef struct {
     char firmware[RC_TARGET_FIRMWARE_MAX];
     char backend[RC_TARGET_BACKEND_MAX];
     char identity[RC_TARGET_IDENTITY_MAX];
-    uint8_t identity_type;       /* RC_TYPE passed to updateRCInfo(), e.g. 6 */
-    uint32_t identity_offset;    /* RCProductTypeManager object field offset */
+    char identity_update[RC_TARGET_IDENTITY_MAX]; /* updateRCInfo | updateRCProductType */
+    uint8_t identity_type;       /* RC_TYPE, e.g. 6 = RC171 */
+    uint32_t identity_offset;    /* RCProductTypeManager type field offset; valid byte is +4 */
     uint16_t duss_host;          /* target DUSS host, e.g. 0x0e00 */
     rc_payload_cfg_t payload;
     char buttons[RC_TARGET_BUTTONS_MAX]; /* "rc3_s13" or "none" */

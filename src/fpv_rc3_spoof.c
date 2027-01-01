@@ -180,7 +180,8 @@ int n2_rc_get_type(void *self) __asm__("_ZN20RCProductTypeManager9getRCTypeEv");
 __attribute__((visibility("default")))
 int n2_rc_get_type(void *self)
 {
-    if (spoof_identity_active()) return 6; /* rc171 = FPV RC3 */
+    if (spoof_identity_active())
+        return g_target_ok ? g_target.identity_type : 6; /* rc171 = FPV RC3 */
     return call_next_int("_ZN20RCProductTypeManager9getRCTypeEv", self, 0);
 }
 
@@ -270,12 +271,11 @@ unsigned char n2_rc_get_signal(void *self)
 static void n2_log(const char *fmt, ...);
 
 /* Force the internal product type + push DeviceRCInfo once the spoof is
- * active. updateRCInfo() invokes all ~18 registered RC-type callbacks and
- * rebuilds the RC product object, so calling it every second churns the
- * UI/EW forever; once is enough because our getters keep returning the
- * target's RC type. At constructor time pushRCInfo()/CommandManager may not
- * be ready yet, so retry at 1 Hz until updateRCProductType() stored the type
- * at the target profile's object field offset. */
+ * active. N3/G3 expose updateRCInfo(type) which stores type + valid and pushes
+ * RC info. G2 fw 10.00.81.98 has no updateRCInfo: updateRCProductType(type)
+ * creates the RCProductType and pushRCInfo() pushes it, while the type/valid
+ * fields are stored directly at target offset +0/+4. At constructor time
+ * CommandManager may not be ready yet, so retry at 1 Hz. */
 static void force_identity(uint32_t now_ms)
 {
     static uint32_t last_try;
@@ -284,21 +284,43 @@ static void force_identity(uint32_t now_ms)
     last_try = now_ms;
     void *(*get_inst)(void) = (void *(*)(void))dlsym(RTLD_DEFAULT,
         "_ZN20RCProductTypeManager11getInstanceEv");
-    void (*upd)(void *, int) = (void (*)(void *, int))dlsym(RTLD_DEFAULT,
-        "_ZN20RCProductTypeManager12updateRCInfoE7RC_TYPE");
-    if (!get_inst || !upd) return;
+    if (!get_inst) return;
     void *inst = get_inst();
     if (!inst) return;
     int type = g_target.identity_type;
     uint32_t off = g_target.identity_offset;
-    if (*(volatile int *)((char *)inst + off) == type) {
+    volatile int *type_slot = (volatile int *)((char *)inst + off);
+    volatile unsigned char *valid_slot =
+        (volatile unsigned char *)((char *)inst + off + 4);
+    if (*type_slot == type && *valid_slot) {
         g_identity_done = 1;
         return;
     }
+    if (!strcmp(g_target.identity_update, "updateRCProductType")) {
+        void (*upd_pt)(void *, int) = (void (*)(void *, int))dlsym(RTLD_DEFAULT,
+            "_ZN20RCProductTypeManager19updateRCProductTypeE7RC_TYPE");
+        void (*push)(void *) = (void (*)(void *))dlsym(RTLD_DEFAULT,
+            "_ZN20RCProductTypeManager10pushRCInfoEv");
+        if (!upd_pt || !push) return;
+        upd_pt(inst, type);
+        *type_slot = type;
+        *valid_slot = 1;
+        push(inst);
+        if (*type_slot == type) {
+            g_identity_done = 1;
+            n2_log("identity pushed via updateRCProductType (type %d at offset 0x%x)",
+                   type, off);
+        }
+        return;
+    }
+    void (*upd)(void *, int) = (void (*)(void *, int))dlsym(RTLD_DEFAULT,
+        "_ZN20RCProductTypeManager12updateRCInfoE7RC_TYPE");
+    if (!upd) return;
     upd(inst, type);
-    if (*(volatile int *)((char *)inst + off) == type) {
+    if (*type_slot == type) {
         g_identity_done = 1;
-        n2_log("identity pushed (type %d at offset 0x%x)", type, off);
+        n2_log("identity pushed via updateRCInfo (type %d at offset 0x%x)",
+               type, off);
     }
 }
 
@@ -319,14 +341,30 @@ static void release_spoof_for_handoff(void)
     }
     void *(*get_pt)(void) = (void *(*)(void))dlsym(RTLD_DEFAULT,
         "_ZN20RCProductTypeManager11getInstanceEv");
-    void (*upd)(void *, int) = (void (*)(void *, int))dlsym(RTLD_DEFAULT,
-        "_ZN20RCProductTypeManager12updateRCInfoE7RC_TYPE");
-    void *inst = (get_pt && upd) ? get_pt() : NULL;
-    if (inst && upd) {
-        uint32_t off = g_target_ok ? g_target.identity_offset : 0;
-        old_type = off ? *(volatile int *)((char *)inst + off) : -1;
-        upd(inst, 0); /* unknown/none; stock detection re-adopts real RC */
-        new_type = off ? *(volatile int *)((char *)inst + off) : -1;
+    void *inst = get_pt ? get_pt() : NULL;
+    if (inst && g_target_ok) {
+        uint32_t off = g_target.identity_offset;
+        volatile int *type_slot = (volatile int *)((char *)inst + off);
+        volatile unsigned char *valid_slot =
+            (volatile unsigned char *)((char *)inst + off + 4);
+        old_type = *type_slot;
+        if (!strcmp(g_target.identity_update, "updateRCProductType")) {
+            void (*upd_pt)(void *, int) =
+                (void (*)(void *, int))dlsym(RTLD_DEFAULT,
+                    "_ZN20RCProductTypeManager19updateRCProductTypeE7RC_TYPE");
+            void (*push)(void *) = (void (*)(void *))dlsym(RTLD_DEFAULT,
+                "_ZN20RCProductTypeManager10pushRCInfoEv");
+            if (upd_pt) upd_pt(inst, 0);
+            *type_slot = 0;
+            *valid_slot = 0;
+            if (push) push(inst);
+        } else {
+            void (*upd)(void *, int) =
+                (void (*)(void *, int))dlsym(RTLD_DEFAULT,
+                    "_ZN20RCProductTypeManager12updateRCInfoE7RC_TYPE");
+            if (upd) upd(inst, 0); /* unknown/none; stock detection re-adopts */
+        }
+        new_type = *type_slot;
     }
     g_identity_done = 0;
     n2_log("handoff: released spoof hooks (rc_link=0, cached type %d->%d; real RC detection resumed)",
@@ -994,7 +1032,7 @@ __attribute__((visibility("default"))) int tg_mod_init(const tg_host *host)
     if (mod_init() != 0) return -1;
     tg_status_update();
     n2_log("fpv-rc3-spoof Tinkerglass mod %s started (state=%s)",
-           "1.2.0", N2_STATE_DIR);
+           "1.3.0", N2_STATE_DIR);
     return 0;
 }
 #else
@@ -1007,7 +1045,7 @@ static int mod_register_menu(const char *label, odji_menu_cb cb, void *ud)
 
 static const odji_mod_t MOD = {
     .name = "fpv-rc3-spoof",
-    .version = "1.2.0",
+    .version = "1.3.0",
     .api_version = ODJI_MOD_API_VERSION,
     .init = mod_init,
     .exit = mod_exit,

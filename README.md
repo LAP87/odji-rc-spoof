@@ -18,9 +18,14 @@ filenames (`neo2-rc-*`) remain as compatibility aliases.
 13-byte DUSS `0x01/0x02` to Sparrow2 host `0x0e00`, Normal/Sport/Manual
 `2/3/1`, latching SF→C2 start/stop, safe-neutral HID-loss burst, truthful
 offline link/signal. Earlier work was verified on N3 fw1300 + Neo 2 (props-off
-bench, small props-on cage Normal/Sport, Manual/SF bench tests). This remains
-a rooted exploit-bootstrapped research product — **NOT certified flight-safe
-for other pilots yet.** Read
+bench, small props-on cage Normal/Sport, Manual/SF bench tests). **Experimental
+G2/G3 targets added (v1.3.0):** `neo2_g2` (Goggles 2 fw `01.15.0000` / build
+`39158`, type offset `0x114`, `updateRCProductType` + direct field store +
+`pushRCInfo`) and `neo2_g3` (Goggles 3 fw `01.00.1600` / build `38460`, offset
+`0x134`, `updateRCInfo`) load and push the `rc171` identity live, but their
+air/Manual/button/link paths with Neo 2 are still **unverified** — test
+props-off in Normal first. This remains a rooted exploit-bootstrapped research
+product — **NOT certified flight-safe for other pilots yet.** Read
 [`docs/ADVERSARIAL_REVIEW.md`](docs/ADVERSARIAL_REVIEW.md) and
 [`docs/SAFETY.md`](docs/SAFETY.md) before touching hardware.
 
@@ -32,7 +37,9 @@ for other pilots yet.** Read
   `rc_core` mapper/FSM, strict controller `rc_profile` and target
   `rc_target`, host tests and standalone build script.
 - **`targets/`** — strict aircraft/goggles target profiles. Built-in
-  `neo2_n3` (Neo 2 + Goggles N3 fw 1.0.1500); additional targets load from
+  `neo2_n3` (Neo 2 + Goggles N3 fw 1.0.1500, verified), `neo2_g3` (Goggles 3
+  fw 1.0.1600, experimental) and `neo2_g2` (Goggles 2 fw 1.15.0000,
+  experimental); additional targets load from
   `/data/local/odji/targets/<id>.conf`. See [`targets/README.md`](targets/README.md).
 - **`profiles/`** — controller (USB-HID radio) profiles and templates;
   runtime safety flags cannot be bypassed by a profile, malformed profile or
@@ -121,12 +128,13 @@ The hardened mod is **fail-closed by default**:
 | `neo2-rc-failsafe-release` | **Cage/RTH test only.** On HID loss stop air injection immediately *without* the safe-neutral burst, so the FC sees RC stream loss and its own failsafe (RTH/Hover/Landing per goggles Signal Lost Action) can be tested. Default absent = existing safe-neutral burst. |
 | `neo2-rc-handoff` | **Bench/cage test only; untested in flight.** On Bumblebee HID loss stop air/UI injection *without* a safe-neutral burst and release the RC3 identity/link/fake-signal hooks (`rc_link=0`, cached RC type reset to unknown) so stock goggles detection can fall back to a real paired controller such as Motion 3. Latched until the spoof flag is removed/re-added or `dji_glasses` restarts. Configure FC failsafe (Signal Lost Action) as fallback; dual-controller arbitration is unverified. |
 | `neo2-rc.conf` | Optional strict controller profile (VID/PID/name/axes + `target.id`; legacy payload/backend/identity keys still accepted). Invalid profile = fail closed. |
-| `targets/<id>.conf` | Optional external target profile; built-in `neo2_n3` needs no file. Invalid/missing target = fail closed. |
+| `targets/<id>.conf` | Optional external target profile; built-ins `neo2_n3`, `neo2_g3`, `neo2_g2` need no file. Invalid/missing target = fail closed. |
 | `neo2-rc-spoof.log` / `.state` | Legacy filenames kept for compatibility; status/log (append-only in this snapshot). |
 
 **Tinkerglass config names** (mod `fpv_rc3_spoof`): `target` (default
-`neo2_n3`), `enabled`, `air`, `manual`, `buttons`, `failsafe_release`,
-`handoff`. The non-TG flag filenames above remain legacy aliases.
+`neo2_n3`; also `neo2_g3`, `neo2_g2`), `enabled`, `air`, `manual`, `buttons`,
+`failsafe_release`, `handoff`. The non-TG flag filenames above remain legacy
+aliases.
 
 Safety hardening added in this snapshot:
 
