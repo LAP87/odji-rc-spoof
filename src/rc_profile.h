@@ -1,10 +1,10 @@
-/* rc_profile — config-driven controller/target profile for odji-rc-spoof.
+/* rc_profile — strict controller profile for FPV RC3 Spoofer.
  *
- * Loads a small strict key=value file (`neo2-rc.conf`) so the same mod can be
- * pointed at other USB-HID controllers, goggle identity adapters, DUSS hosts
- * and air payload maps without recompiling. Safety runtime flags remain
- * hard-coded and are NOT bypassable by this file:
- *   neo2-rc-spoof-spoof (identity), neo2-rc-air (air frames), rc-kill.
+ * Loads a small strict key=value file (`neo2-rc.conf`, legacy filename kept)
+ * describing the USB-HID radio/axis map and selecting `target.id`. Aircraft/
+ * goggles fields (identity/type/offset, backend/DUSS host, payload map,
+ * buttons/Manual gate) live in the target profile (`rc_target.h`). Safety
+ * runtime gates remain hard-coded and are NOT bypassable by this file.
  */
 #ifndef RC_PROFILE_H
 #define RC_PROFILE_H
@@ -13,16 +13,20 @@
 #include "rc_core.h"
 
 #define RC_PROFILE_NAME_MAX 48
+#define RC_PROFILE_TARGET_MAX 32
 
 typedef struct {
     uint16_t device_vid;
     uint16_t device_pid;
     char device_name[RC_PROFILE_NAME_MAX]; /* substring match */
     rc_config_t core;
-    rc_payload_cfg_t payload;
-    uint16_t duss_host;                    /* e.g. 0x0e00 */
+    char target[RC_PROFILE_TARGET_MAX];    /* target profile id, e.g. neo2_n3 */
+    rc_payload_cfg_t payload;              /* effective target payload */
+    uint16_t duss_host;                    /* effective target host, e.g. 0x0e00 */
     char backend[24];                      /* "duss_0e00" or "none" */
     char identity[16];                     /* "rc171" or "none" */
+    int has_backend;                       /* explicit legacy key present */
+    int has_identity;                      /* explicit legacy key present */
 } rc_profile_t;
 
 void rc_profile_default(rc_profile_t *p);

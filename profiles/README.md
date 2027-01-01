@@ -1,34 +1,32 @@
-# Profiles — make the method portable
+# Profiles — controllers and target profiles
 
-The mod is **profile-driven**: the same `rc_core` safety FSM and `neo2-rc-spoof`
-binary can be pointed at other controllers, goggles, or drone targets by
-changing a small strict key=value config (`neo2-rc.conf`) in the state dir
-(default `/data/local/tmp/odji/neo2-rc.conf`), **without recompiling**.
+The FPV RC3 Spoofer separates two strict key=value layers:
 
-Runtime safety flags are hard-coded and cannot be bypassed by the profile:
+1. **Controller profile** (`neo2-rc.conf` legacy filename, default
+   `/data/local/odji/neo2-rc.conf`): USB-HID radio VID/PID/name, axis map,
+   deadband/invert and `target.id`.
+2. **Target profile** (`targets/<id>.conf`, built-in `neo2_n3`): goggles /
+   aircraft identity, type/offset, backend/DUSS host, payload mode map, button
+   layout and Manual fswitch requirement. See [`../targets/README.md`](../targets/README.md).
 
-- `neo2-rc-spoof-spoof` — identity/UI spoof enable
-- `neo2-rc-air` — air-frame enable (only effective when `backend=duss_0e00`)
-- `neo2-rc-allow-manual` — Manual mode enable (otherwise Manual clamps Normal)
-- `rc-kill` — immediate disable + safe-neutral Normal burst
+Runtime safety gates remain hard-coded and cannot be bypassed by either file:
+Tinkerglass config `enabled/air/manual/buttons` (legacy flag files
+`neo2-rc-spoof-spoof`, `neo2-rc-air`, `neo2-rc-allow-manual`,
+`neo2-rc-buttons`) and `rc-kill` (disable + safe-neutral Normal burst).
+Malformed/unknown keys or an invalid/missing target make the mod **fail
+closed** (disables spoof/air).
 
-If the profile file exists and is malformed/unknown-key/out-of-range, the mod
-**fails closed**: it logs `profile error` and disables spoof/air.
+## Controller files
 
-## Files
+- [`bumblebee_usb_hid.conf`](bumblebee_usb_hid.conf) — verified Bumblebee
+  controller profile; select `target.id=neo2_n3` for the built-in target.
+- [`templates/generic_edgetx_hid.conf`](templates/generic_edgetx_hid.conf) —
+  template for other EdgeTX/OpenTX radios in classic USB-HID joystick mode.
+- [`templates/observer_only_generic_hid.conf`](templates/observer_only_generic_hid.conf) —
+  safe bring-up profile (`backend=none`, `identity=none`). An explicit `none`
+  in the controller profile remains a safety disable even after target apply.
 
-- `bumblebee_neo2_n3.conf` — verified reference profile (Bumblebee +
-  Neo 2/N3 Sparrow2; props-off live mode-path test 2026-12-27).
-- `templates/generic_edgetx_hid_neo2.conf` — template for other EdgeTX/OpenTX
-  ELRS radios in classic USB-HID joystick mode. Fill VID/PID/name and verify
-  axes/switch channels on host first; target values are Neo2-era placeholders.
-- `templates/observer_only_generic_hid.conf` — safe bring-up profile:
-  `backend=none`, `identity=none` (no air frames, no RC3 hooks). Use to map a
-  new controller/goggle before enabling anything.
-
-## Keys
-
-Controller/input:
+## Controller keys
 
 - `device.vid`, `device.pid` (hex/dec), `device.name` (substring match)
 - `axis.roll`, `axis.pitch`, `axis.throttle`, `axis.yaw`, `axis.arm`,
@@ -36,17 +34,10 @@ Controller/input:
 - `axis.arm_threshold` (`0..2048`), `axis.mode_debounce_ms` (`0..2000`),
   `axis.deadband` (`0.0..0.5`)
 - `invert.roll/pitch/throttle/yaw` (`0|1`)
-
-Target/transport:
-
-- `backend=duss_0e00|none` — currently only the DUSS `0x01/0x02` push-to-host
-  adapter is implemented; `none` is safe observer-only
-- `identity=rc171|none` — `rc171` enables the FPV RC3 identity interposition
-  (N3 fw0900/1000-specific offsets; `none` is safe observer-only)
-- `duss.host=0x0e00` — target host id (verified only for N3/Sparrow2/Neo2)
-- `payload.stick_mode=0..7` — payload[9] bits 2..4
-- `payload.mode.normal/sport/manual=0..3` — payload[12] bits 2..3
-  (verified Neo2 map: Normal=2, Sport=3, Manual=1)
+- `target.id` — target profile id, default `neo2_n3`
+- Legacy target keys (`payload.*`, `duss.host`, `backend`, `identity`) are
+  still parsed for old profiles; payload/host/backend/identity come from the
+  selected target profile except explicit `backend=none` / `identity=none`.
 
 ## Supported / verified matrix
 
@@ -54,28 +45,16 @@ Target/transport:
 |---|---|
 | Jumper Bumblebee USB-HID (VID 1209:4f54) | ✅ host/bench verified |
 | EdgeTX profile `Neo2` (RF off, CH/button map) | ✅ host HID verified |
-| DJI Goggles N3 fw0900/1000 + Sparrow2 high_tra host `0x0e00` + Neo 2 mode path | ✅ props-off bench verified (old `0.2.0`; hardened `0.3.0` needs live re-test) |
-| Other EdgeTX/OpenTX USB-HID radios | 🟡 profile template; same HID descriptor likely, verify VID/PID/name + axes |
-| DJI Goggles 3 / other firmware | 🟡 needs identity adapter offsets + DUSS host/route verification; do not assume same |
-| Other DJI O4 drones (Avata/Neo/Mini etc.) | 🟡 needs stock controller capture for mode values, arm/start bits, failsafe; do not assume Neo2 map |
-| Non-HID ELRS/RF/CRSF/serial controllers | ❌ no input backend yet; would need a new input adapter in addition to a profile |
+| FPV RC3 identity `rc171`/type 6 + S13 payload | ✅ live bench/flight path on N3 fw1500 |
+| Target `neo2_n3` (Neo 2 + Goggles N3 fw 1.0.1500) | ✅ live mode/arm/flight path verified (props-off/bench/cage/hover tests; still research) |
+| Other EdgeTX/OpenTX USB-HID radios | 🟡 template; verify VID/PID/name + axes |
+| DJI Goggles 3 / other firmware | 🟡 needs target profile identity offset/route verification |
+| Other DJI O4/O3 drones or air units | 🟡 needs new target profile + bench verification; do not reuse `neo2_n3` blindly |
+| Non-HID ELRS/RF/CRSF/serial controllers | ❌ no input backend yet |
 | Standard DJI controllers (RC-N3/N2, Motion) | ❌ not this spoof path |
 
 ## Mapping a new target
 
-See `docs/NEW_TARGET_MAPPING.md` for the full discovery/mapping runbook and
-`docs/OPEN_DJI_HINTS.md` for the exact OpenDJI findings/tools to read first.
-
-## Adding a new input backend or air codec
-
-The architecture is intentionally split (see `docs/ARCHITECTURE.md`):
-
-1. Input backend (currently evdev USB-HID) → fills `rc_config_t`/canonical
-   axes + buttons.
-2. Pure `rc_core` safety FSM (mode debounce, arm interlock, failsafe,
-   payload mapping) stays target/controller-independent.
-3. Identity adapter (currently `rc171` interpose) and air adapter (currently
-   DUSS `0x01/0x02` → `duss.host` via GimbalManager client) are selected by
-   profile. Add new adapters behind the same safety flags and host tests.
-4. Never enable air/Manual by default; document exactly what was verified
-   live vs only template.
+See [`../targets/README.md`](../targets/README.md) and
+`docs/NEW_TARGET_MAPPING.md`. Keep new targets `backend=none`/`identity=none`
+observer-only until captured and verified props-off.

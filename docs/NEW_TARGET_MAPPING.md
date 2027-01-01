@@ -1,9 +1,12 @@
 # Mapping a new drone / goggles / controller: runbook
 
 Goal: add a new target **without guessing** and without weakening the
-fail-closed defaults. Do discovery read-only first, keep air injection off
-until the target payload/route is proven, and record every claim with
-evidence. Pair this document with `OPEN_DJI_HINTS.md` and
+fail-closed defaults. A new aircraft/goggles target is a strict target profile
+(`targets/README.md`, installed as `/data/local/odji/targets/<id>.conf`), with
+its own identity offset/type, backend/host, payload map, button layout and
+Manual gate; the built-in reference is `neo2_n3`. Do discovery read-only first,
+keep air injection off until the target payload/route is proven, and record
+every claim with evidence. Pair this document with `OPEN_DJI_HINTS.md` and
 `docs/ARCHITECTURE.md`.
 
 ## 0. Non-negotiables

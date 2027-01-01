@@ -1,20 +1,24 @@
-# odji-rc-spoof
+# FPV RC3 Spoofer
 
-Standalone research snapshot for the **DJI Goggles N3/G3 + Jumper Bumblebee
-USB-HID → FPV Remote Controller 3 (`rc171`) spoof → Neo 2 O4 stick/mode path**.
+Strict **FPV Remote Controller 3** (`rc171`, type 6) identity spoofer and
+13-byte S13 stick/mode injector for DJI goggles. Controller input is USB-HID
+(default Jumper Bumblebee or another EdgeTX/OpenTX HID radio), and aircraft /
+goggles specifics live in **target profiles**.
 
-**Status (2026-12-31): live-verified on DJI Goggles N3 (fw `01.00.1300` /
-build `38448`) + Neo 2 with hardened builds through `0.7.0-handoff` (props-off
-bench, cage props-on Normal/Sport, Manual/SF bench tests). Product `1.0.0`
-(mod build13 `1.0.0-product`, truthful link-offline indicator, persistent
-service/install/uninstall in [`product/`](product/README.md)) is built and
-host-tested, staged for the next N3 deploy + cage failsafe/handoff/RTH
-validation. **2026-12-31 evening:** N3 was updated to firmware `01.00.1500`
-(Tinkerglass `0.5.0-dev`); the mod was ported as native Tinkerglass preload
-`neo2_rc_spoof` (`mod.json`, offset `0x134` for fw1500, Tinkerglass loader) and
-installed/healthy on N3 (`identity pushed (type 6)`, `client_ok=1`); full
-Manual flags set in `/data/local/odji` (`spoof+air+allow-manual+buttons`).
-Tinkerglass boot start is currently off (`tg boot on` to enable). Mod v1.1.0 adds a Tinkerglass console page with live toggles + help hints and a Home/status card (`enabled`, `air`, `manual`, `buttons`, `failsafe_release`, `handoff`); current config is enabled/air/manual/buttons on. This remains
+The product/repo was renamed from `odji-rc-spoof` / `neo2_rc_spoof` to
+**FPV RC3 Spoofer** (`fpv_rc3_spoof`) so the name describes the emulated
+controller rather than one aircraft. The first verified target is **`neo2_n3`**
+(Neo 2 + Goggles N3 fw `01.00.1500`); the old Tinkerglass mod id on the live N3
+is left untouched until deliberately reinstalled. Legacy runtime flag/log
+filenames (`neo2-rc-*`) remain as compatibility aliases.
+
+**Status (2026-12-31 / 2027-01-01):** live-verified on DJI Goggles N3
+(fw `01.00.1500` / build `41539`) + Neo 2 through Tinkerglass preload
+`fpv_rc3_spoof` target `neo2_n3`: identity `rc171`/type 6 at offset `0x134`,
+13-byte DUSS `0x01/0x02` to Sparrow2 host `0x0e00`, Normal/Sport/Manual
+`2/3/1`, latching SF→C2 start/stop, safe-neutral HID-loss burst, truthful
+offline link/signal. Earlier work was verified on N3 fw1300 + Neo 2 (props-off
+bench, small props-on cage Normal/Sport, Manual/SF bench tests). This remains
 a rooted exploit-bootstrapped research product — **NOT certified flight-safe
 for other pilots yet.** Read
 [`docs/ADVERSARIAL_REVIEW.md`](docs/ADVERSARIAL_REVIEW.md) and
@@ -24,25 +28,26 @@ for other pilots yet.** Read
 
 ## What this repo is
 
-- **`src/`** — the `neo2-rc-spoof` LD_PRELOAD mod for `dji_glasses` plus the
-  pure-C `rc_core` mapper/FSM, host tests and standalone build script.
+- **`src/`** — the `fpv-rc3-spoof` LD_PRELOAD mod for `dji_glasses`, pure-C
+  `rc_core` mapper/FSM, strict controller `rc_profile` and target
+  `rc_target`, host tests and standalone build script.
+- **`targets/`** — strict aircraft/goggles target profiles. Built-in
+  `neo2_n3` (Neo 2 + Goggles N3 fw 1.0.1500); additional targets load from
+  `/data/local/odji/targets/<id>.conf`. See [`targets/README.md`](targets/README.md).
+- **`profiles/`** — controller (USB-HID radio) profiles and templates;
+  runtime safety flags cannot be bypassed by a profile, malformed profile or
+  target fails closed.
 - **`edgetx/`** — Bumblebee EdgeTX 2.12.2 profile `Neo2` (internal RF off),
   channel/button/combos map and a reference `radio.yml`.
-- **`profiles/`** — config-driven controller/target profiles (`neo2-rc.conf`)
-  and templates for other ELRS/EdgeTX USB-HID radios, other drones/goggles.
-  Runtime safety flags cannot be bypassed by a profile; malformed profile
-  fails closed.
-- **`docs/ARCHITECTURE.md`** — extension points for new controllers,
+- **`docs/ARCHITECTURE.md`** — extension points for controllers, targets,
   goggles, drones and payload codecs.
 - **`docs/NEW_TARGET_MAPPING.md`** — step-by-step runbook for mapping a new
   drone/goggles/controller with evidence template.
 - **`docs/OPEN_DJI_HINTS.md`** — index of relevant OpenDJI findings/tools and
   grep seeds for each protocol/telemetry question.
 - **`tools/`** — host-side Bumblebee HID capture parser and tests.
-- **`product/`** — installable product package: mod 1.0.0-product, root/ADB
-  USB-only bootstrap, watchdog service + keep-awake, canonical Manual/Normal
-  profiles, fswitch verifier, host install/uninstall (`deploy_n3.py`),
-  on-device backup/restore, cage failsafe verification plan.
+- **`product/`** — legacy OpenDJI-loader product package (pre-Tinkerglass);
+  kept for reference/older fw1300 setups.
 - **`tools/n3-flight/`** — earlier staged boot scripts (superseded by
   `product/`).
 - **`docs/`** — adversarial review, safety case, gate checklist, flexible
@@ -115,8 +120,13 @@ The hardened mod is **fail-closed by default**:
 | `rc-kill` | Immediate disable: force Normal/throttle-low safe-neutral burst, stop air injection. |
 | `neo2-rc-failsafe-release` | **Cage/RTH test only.** On HID loss stop air injection immediately *without* the safe-neutral burst, so the FC sees RC stream loss and its own failsafe (RTH/Hover/Landing per goggles Signal Lost Action) can be tested. Default absent = existing safe-neutral burst. |
 | `neo2-rc-handoff` | **Bench/cage test only; untested in flight.** On Bumblebee HID loss stop air/UI injection *without* a safe-neutral burst and release the RC3 identity/link/fake-signal hooks (`rc_link=0`, cached RC type reset to unknown) so stock goggles detection can fall back to a real paired controller such as Motion 3. Latched until the spoof flag is removed/re-added or `dji_glasses` restarts. Configure FC failsafe (Signal Lost Action) as fallback; dual-controller arbitration is unverified. |
-| `neo2-rc.conf` | Optional strict profile (VID/PID/name, axes, payload mode map, backend, identity). Invalid profile = fail closed. |
-| `neo2-rc-spoof.log` / `.state` | Status/log (log is still append-only in this snapshot). |
+| `neo2-rc.conf` | Optional strict controller profile (VID/PID/name/axes + `target.id`; legacy payload/backend/identity keys still accepted). Invalid profile = fail closed. |
+| `targets/<id>.conf` | Optional external target profile; built-in `neo2_n3` needs no file. Invalid/missing target = fail closed. |
+| `neo2-rc-spoof.log` / `.state` | Legacy filenames kept for compatibility; status/log (append-only in this snapshot). |
+
+**Tinkerglass config names** (mod `fpv_rc3_spoof`): `target` (default
+`neo2_n3`), `enabled`, `air`, `manual`, `buttons`, `failsafe_release`,
+`handoff`. The non-TG flag filenames above remain legacy aliases.
 
 Safety hardening added in this snapshot:
 
@@ -155,8 +165,10 @@ OUT=../build sh src/build.sh                    # needs NDK aarch64-linux-androi
   the repo default is `/data/local/tmp/odji`. On the live N3 test,
   `/data/local/odji` was used because ADB `su` could not traverse
   `/data/local/tmp/odji`; keep deployment and state paths consistent.
-- Keep `/vendor` read-only after restoring the original mod; backup the
-  original `mod_neo2_rc_spoof.so` before any overwrite.
+- Keep `/vendor` read-only after restoring the original mod; backup any
+  pre-existing vendor mod before overwrite. The live N3 currently still has the
+  old Tinkerglass id `neo2_rc_spoof` 1.1.0 installed; this rename/refactor is
+  local until deliberately reinstalled.
 - Keep N3 audio muted (`mod_sounds.so` / sounds.mode=all). For the current
   Manual rig, `fswitch_selection_2_0=0x00` is kept permanently and verified by
   the boot routine; restore `0x07` only when returning the device to stock /

@@ -44,10 +44,24 @@ void rc_profile_default(rc_profile_t *p)
     p->device_pid = 0x4f54;
     snprintf(p->device_name, sizeof p->device_name, "Bumblebee");
     rc_config_default(&p->core);
+    snprintf(p->target, sizeof p->target, "neo2_n3");
     rc_payload_cfg_default(&p->payload);
     p->duss_host = 0x0e00;
     snprintf(p->backend, sizeof p->backend, "duss_0e00");
     snprintf(p->identity, sizeof p->identity, "rc171");
+}
+
+static int valid_target_id(const char *s)
+{
+    size_t n = strlen(s);
+    if (n == 0 || n >= RC_PROFILE_TARGET_MAX) return 0;
+    if (!(s[0] >= 'a' && s[0] <= 'z')) return 0;
+    for (size_t i = 0; i < n; i++) {
+        char c = s[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
+            return 0;
+    }
+    return 1;
 }
 
 int rc_profile_parse(const char *text, rc_profile_t *p)
@@ -82,6 +96,9 @@ int rc_profile_parse(const char *text, rc_profile_t *p)
         } else if (!strcmp(k, "device.name")) {
             if (strlen(v) >= sizeof p->device_name) return -1;
             snprintf(p->device_name, sizeof p->device_name, "%s", v);
+        } else if (!strcmp(k, "target.id")) {
+            if (!valid_target_id(v)) return -1;
+            snprintf(p->target, sizeof p->target, "%s", v);
         } else if (!strcmp(k, "axis.roll")) {
             if (parse_u32(v, 0, RC_AXIS_COUNT - 1, &u) != 0) return -1;
             p->core.axis_roll = (int)u;
@@ -145,10 +162,12 @@ int rc_profile_parse(const char *text, rc_profile_t *p)
             if (strcmp(v, "duss_0e00") && strcmp(v, "none")) return -1;
             if (strlen(v) >= sizeof p->backend) return -1;
             snprintf(p->backend, sizeof p->backend, "%s", v);
+            p->has_backend = 1;
         } else if (!strcmp(k, "identity")) {
             if (strcmp(v, "rc171") && strcmp(v, "none")) return -1;
             if (strlen(v) >= sizeof p->identity) return -1;
             snprintf(p->identity, sizeof p->identity, "%s", v);
+            p->has_identity = 1;
         } else {
             /* strict: typo/unknown key fails closed */
             return -1;

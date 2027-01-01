@@ -1,10 +1,10 @@
 {
-  "id": "neo2-rc-spoof",
-  "name": "Neo 2 / Bumblebee RC spoof (hardened bench candidate)",
-  "version": "1.0.0-product",
-  "so": "mod_neo2_rc_spoof.so",
+  "id": "fpv-rc3-spoof",
+  "name": "FPV RC3 Spoofer (hardened legacy preload candidate)",
+  "version": "1.2.0-product",
+  "so": "mod_fpv_rc3_spoof.so",
   "type": "app",
   "default": false,
   "preload": true,
-  "note": "Hardened profile-driven bench candidate: optional strict neo2-rc.conf (controller VID/PID/name/axes, payload map, duss host, backend/identity; invalid fails closed), rc_core FSM fixes, safe-neutral Normal burst, strict air-enable neo2-rc-air and Manual gate neo2-rc-allow-manual. Not live-tested yet; props off / no arm patterns. MIT, original code."
+  "note": "Strict FPV Remote Controller 3 spoofer: optional strict controller profile (neo2-rc.conf: VID/PID/name/axes; invalid fails closed), target profile (built-in neo2_n3 or /data/local/odji/targets/<id>.conf), rc_core FSM, safe-neutral Normal burst, air-enable and Manual gates. Legacy state flag filenames remain for compatibility. MIT, original code."
 }

@@ -1,4 +1,4 @@
-/* neo2-rc-spoof — pure RC core (host-testable, no Android deps).
+/* FPV RC3 Spoofer — pure RC core (host-testable, no Android deps).
  *
  * Maps Jumper Bumblebee evdev controls to canonical RC state, implements the
  * SB 3-position mode switch, SF latching ARM interlock, failsafe neutral and

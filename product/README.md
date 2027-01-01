@@ -1,4 +1,11 @@
-# odji-rc-spoof product (N3 + Neo 2 + Bumblebee, Manual profile)
+# Legacy product package — now part of FPV RC3 Spoofer (`odji-fpv-rc3-spoofer`)
+
+> **Historical/legacy note (2027-01-01):** the active product/repo was renamed
+> to **FPV RC3 Spoofer** (`fpv_rc3_spoof`). The DCS/loader package below keeps
+> its old filenames and mod id `neo2_rc_spoof` for older fw1300 setups; it is
+> not the active Tinkerglass mod. Current Tinkerglass instructions are in the
+> repo root `README.md` and `src/README.md`; do not install the legacy package
+> over a working N3 fw1500 Tinkerglass setup.
 
 Version: **1.0.0-product** (mod build `1.0.0-product`, md5
 `cfd91dacaec014c210fdb46bc1a28a7c`).

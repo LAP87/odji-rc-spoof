@@ -1,14 +1,18 @@
 /*
- * mod_neo2-rc-spoof — Gate 1 observer for Jumper Bumblebee USB-HID on DJI goggles.
+ * fpv-rc3-spoof — strict FPV Remote Controller 3 (rc171/type 6) spoof and
+ * 13-byte S13 stick/mode injector for DJI goggles.
  *
- * Reads the Bumblebee evdev node (strict VID/PID + name), maps the axes with
- * rc_core, enforces SB=N/S/M and SF=ARM interlock, and only injects 13-byte
- * DUSS 0x01/0x02 frames to Sparrow2 host 0x0e00 (air control path) when BOTH
- * the identity spoof flag and the air-enable flag are present. Manual mode is
- * additionally clamped to Normal unless the allow-manual flag is present.
- * HID loss/reset/kill sends a short safe-neutral burst (Normal, throttle low)
- * and stops injection; HID reconnect requires fresh events (no stale sticks).
+ * Reads the configured USB-HID controller evdev node (strict allowlist), maps
+ * axes with rc_core, enforces SB=N/S/M and SF=ARM interlock, and injects
+ * target-profiled DUSS 0x01/0x02 frames (default Neo 2 / N3 Sparrow2 host
+ * 0x0e00) only when BOTH identity and air gates are enabled. Manual mode is
+ * clamped to Normal unless allowed. HID loss/reset/kill sends a short
+ * safe-neutral burst (Normal, throttle low) and stops injection; HID reconnect
+ * requires fresh events (no stale sticks).
  * No RF, no vendor code, no /system writes. MIT, original code.
+ *
+ * Public product name: FPV RC3 Spoofer. Internal N2_* state/file names are
+ * kept as legacy compatibility aliases for existing N3 installations.
  */
 #define _GNU_SOURCE
 #include <stdint.h>
@@ -36,13 +40,15 @@
 #endif
 #include "rc_core.h"
 #include "rc_profile.h"
+#include "rc_target.h"
 
 #ifndef N2_STATE_DIR
 #define N2_STATE_DIR "/data/local/odji"
 #endif
 #ifndef N2_IDENTITY_OFFSET
-#define N2_IDENTITY_OFFSET 0x12c
+#define N2_IDENTITY_OFFSET 0x134 /* legacy default; target profiles own this */
 #endif
+#define N2_TARGET_DIR   N2_STATE_DIR "/targets"
 #define N2_LOG          N2_STATE_DIR "/neo2-rc-spoof.log"
 #define N2_STATE        N2_STATE_DIR "/neo2-rc-spoof.state"
 #define N2_KILL         N2_STATE_DIR "/rc-kill"
@@ -65,7 +71,9 @@ static int g_local_started;
 static unsigned long g_inj_ok, g_inj_err;
 static float g_aux; /* centered -1..1 from controller aux dial(s) */
 static rc_profile_t g_profile;
+static rc_target_t g_target;
 static int g_profile_ok;
+static int g_target_ok;
 static volatile int g_handoff; /* latched HID-loss handoff to a real RC */
 static volatile int g_hid_online; /* Bumblebee evdev currently open */
 static int g_identity_done;
@@ -80,6 +88,14 @@ static int cfg_bool(const char *key, int def)
     if (!g_tg_host || g_tg_host->cfg_get(NULL, key, v, sizeof v) <= 0)
         return def;
     return v[0] == '1';
+}
+static void cfg_str(const char *key, char *out, size_t outsz, const char *def)
+{
+    if (!out || outsz == 0) return;
+    if (!g_tg_host || g_tg_host->cfg_get(NULL, key, out, outsz) <= 0 ||
+        !out[0]) {
+        snprintf(out, outsz, "%s", def ? def : "");
+    }
 }
 #define FLAG_CFG(key, path, def) (cfg_bool(key, def) && access(N2_KILL, F_OK) != 0)
 #else
@@ -120,9 +136,14 @@ static int manual_allowed(void)
 /* Button-bit injection is opt-in for Normal/Sport bench tests. Manual mode
  * always needs C2/SF start-stop, so neo2-rc-allow-manual implies buttons too
  * (prevents the "SF never arms in Manual" footgun). */
+static int target_buttons_supported(void)
+{
+    return g_target_ok && !strcmp(g_target.buttons, "rc3_s13");
+}
+
 static int buttons_active(void)
 {
-    return air_active() &&
+    return target_buttons_supported() && air_active() &&
            (FLAG_CFG("buttons", N2_BUTTONS, 0) || manual_allowed());
 }
 
@@ -251,13 +272,14 @@ static void n2_log(const char *fmt, ...);
 /* Force the internal product type + push DeviceRCInfo once the spoof is
  * active. updateRCInfo() invokes all ~18 registered RC-type callbacks and
  * rebuilds the RC product object, so calling it every second churns the
- * UI/EW forever; once is enough because our getters keep returning type 6.
- * At constructor time pushRCInfo()/CommandManager may not be ready yet, so
- * retry at 1 Hz until updateRCProductType() stored type 6 at N2_IDENTITY_OFFSET. */
+ * UI/EW forever; once is enough because our getters keep returning the
+ * target's RC type. At constructor time pushRCInfo()/CommandManager may not
+ * be ready yet, so retry at 1 Hz until updateRCProductType() stored the type
+ * at the target profile's object field offset. */
 static void force_identity(uint32_t now_ms)
 {
     static uint32_t last_try;
-    if (g_identity_done) return;
+    if (g_identity_done || !g_target_ok) return;
     if (last_try && now_ms - last_try < 1000) return;
     last_try = now_ms;
     void *(*get_inst)(void) = (void *(*)(void))dlsym(RTLD_DEFAULT,
@@ -267,14 +289,16 @@ static void force_identity(uint32_t now_ms)
     if (!get_inst || !upd) return;
     void *inst = get_inst();
     if (!inst) return;
-    if (*(volatile int *)((char *)inst + N2_IDENTITY_OFFSET) == 6) {
+    int type = g_target.identity_type;
+    uint32_t off = g_target.identity_offset;
+    if (*(volatile int *)((char *)inst + off) == type) {
         g_identity_done = 1;
         return;
     }
-    upd(inst, 6);
-    if (*(volatile int *)((char *)inst + N2_IDENTITY_OFFSET) == 6) {
+    upd(inst, type);
+    if (*(volatile int *)((char *)inst + off) == type) {
         g_identity_done = 1;
-        n2_log("identity pushed (type 6)");
+        n2_log("identity pushed (type %d at offset 0x%x)", type, off);
     }
 }
 
@@ -299,9 +323,10 @@ static void release_spoof_for_handoff(void)
         "_ZN20RCProductTypeManager12updateRCInfoE7RC_TYPE");
     void *inst = (get_pt && upd) ? get_pt() : NULL;
     if (inst && upd) {
-        old_type = *(volatile int *)((char *)inst + N2_IDENTITY_OFFSET);
+        uint32_t off = g_target_ok ? g_target.identity_offset : 0;
+        old_type = off ? *(volatile int *)((char *)inst + off) : -1;
         upd(inst, 0); /* unknown/none; stock detection re-adopts real RC */
-        new_type = *(volatile int *)((char *)inst + N2_IDENTITY_OFFSET);
+        new_type = off ? *(volatile int *)((char *)inst + off) : -1;
     }
     g_identity_done = 0;
     n2_log("handoff: released spoof hooks (rc_link=0, cached type %d->%d; real RC detection resumed)",
@@ -367,7 +392,7 @@ static int inject_stick(const uint8_t payload[13])
     memset(&ev, 0, sizeof ev);
     ev.msg_id = 0x00010002u; /* cmd_set 0x01, cmd_id 0x02 */
     ev.machine = 0;
-    ev.host = g_profile.duss_host; /* profile air host (default Sparrow2 0x0e00) */
+    ev.host = g_profile.duss_host; /* effective target air host (default 0x0e00) */
     ev.attr = 0;             /* push, no ack */
     ev.seq = ++seq;
     ev.len = 13;
@@ -629,7 +654,8 @@ static void inject_safe_neutral(void)
     zero.mode = RC_MODE_NORMAL;
     uint8_t payload[13];
     rc_build_stick_payload_ex(&zero, &g_profile.payload, payload);
-    if (access(N2_BUTTONS, F_OK) == 0) {
+    if (target_buttons_supported() &&
+        (buttons_active() || access(N2_BUTTONS, F_OK) == 0)) {
         /* C2 mid stops an M-mode arm/C2 burst; no short/long button pulses. */
         payload[10] = 0x40;
         payload[11] = 0x0c;
@@ -672,7 +698,9 @@ static void *worker(void *arg)
      * usleep() can sleep ~80-100 ms and cap injection at ~10 Hz. */
     prctl(PR_SET_TIMERSLACK, 1000UL, 0, 0, 0);
     rc_profile_default(&g_profile);
+    rc_target_clear(&g_target);
     g_profile_ok = 1;
+    g_target_ok = 0;
     if (access(N2_CONF, F_OK) == 0) {
         if (rc_profile_load(N2_CONF, &g_profile) != 0) {
             g_profile_ok = 0;
@@ -682,8 +710,35 @@ static void *worker(void *arg)
             n2_log("profile loaded: %s", N2_CONF);
         }
     }
+    char target_id[RC_TARGET_ID_MAX];
+#ifdef N2_TG_MOD
+    cfg_str("target", target_id, sizeof target_id, g_profile.target);
+#else
+    snprintf(target_id, sizeof target_id, "%s", g_profile.target);
+#endif
     if (g_profile_ok) {
-        n2_log("profile: vid=%04x pid=%04x name=%s backend=%s identity=%s host=%04x stick_mode=%u modes=%u/%u/%u",
+        if (rc_target_resolve(target_id, N2_TARGET_DIR, &g_target) != 0 ||
+            rc_target_apply(&g_target, &g_profile) != 0) {
+            g_profile_ok = 0;
+            g_target_ok = 0;
+            n2_log("target error: id=%s invalid/missing; spoof/air disabled (fail-closed)",
+                   target_id);
+        } else {
+            g_target_ok = 1;
+            n2_log("target loaded: id=%s platform=%s firmware=%s identity=%s type=%u offset=0x%x backend=%s host=%04x stick_mode=%u modes=%u/%u/%u buttons=%s fswitch=%s",
+                   g_target.id, g_target.platform, g_target.firmware,
+                   g_profile.identity, g_target.identity_type,
+                   g_target.identity_offset, g_profile.backend,
+                   g_profile.duss_host, g_profile.payload.stick_mode,
+                   g_profile.payload.mode_normal,
+                   g_profile.payload.mode_sport,
+                   g_profile.payload.mode_manual, g_target.buttons,
+                   g_target.manual_fswitch == RC_TARGET_FSWITCH_NONE ? "none" :
+                       (g_target.manual_fswitch == 0x00 ? "0x00" : "required"));
+        }
+    }
+    if (g_profile_ok) {
+        n2_log("controller: vid=%04x pid=%04x name=%s; effective backend=%s identity=%s host=%04x stick_mode=%u modes=%u/%u/%u",
                g_profile.device_vid, g_profile.device_pid,
                g_profile.device_name, g_profile.backend, g_profile.identity,
                g_profile.duss_host, g_profile.payload.stick_mode,
@@ -691,7 +746,7 @@ static void *worker(void *arg)
                g_profile.payload.mode_manual);
     }
     rc_core_init(&g_core, &g_profile.core);
-    n2_log("neo2-rc-spoof observer init; waiting for HID controller");
+    n2_log("fpv-rc3-spoof observer init; waiting for HID controller");
     int fd = open_bumblebee(NULL, 0);
     char devname[256] = "";
     if (fd >= 0) {
@@ -902,7 +957,7 @@ static void *worker(void *arg)
         usleep(5 * 1000);
     }
     if (fd >= 0) close(fd);
-    n2_log("neo2-rc-spoof observer exit");
+    n2_log("fpv-rc3-spoof observer exit");
     return NULL;
 }
 
@@ -918,13 +973,17 @@ static int mod_init(void)
     return 0;
 }
 
+#ifdef N2_TG_MOD
+static void __attribute__((unused)) mod_exit(void)
+#else
 static void mod_exit(void)
+#endif
 {
     g_run = 0;
 }
 
 #ifdef N2_TG_MOD
-TG_MOD("neo2_rc_spoof");
+TG_MOD("fpv_rc3_spoof");
 
 __attribute__((visibility("default"))) int tg_mod_init(const tg_host *host)
 {
@@ -934,8 +993,8 @@ __attribute__((visibility("default"))) int tg_mod_init(const tg_host *host)
         snprintf(g_tg_status_path, sizeof g_tg_status_path, "%s/" TG_HOME_STATUS, run);
     if (mod_init() != 0) return -1;
     tg_status_update();
-    n2_log("neo2-rc-spoof Tinkerglass mod %s started (offset=0x%x state=%s)",
-           "1.1.0", N2_IDENTITY_OFFSET, N2_STATE_DIR);
+    n2_log("fpv-rc3-spoof Tinkerglass mod %s started (state=%s)",
+           "1.2.0", N2_STATE_DIR);
     return 0;
 }
 #else
@@ -947,8 +1006,8 @@ static int mod_register_menu(const char *label, odji_menu_cb cb, void *ud)
 }
 
 static const odji_mod_t MOD = {
-    .name = "neo2-rc-spoof",
-    .version = "1.0.0-product",
+    .name = "fpv-rc3-spoof",
+    .version = "1.2.0",
     .api_version = ODJI_MOD_API_VERSION,
     .init = mod_init,
     .exit = mod_exit,

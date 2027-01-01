@@ -1,9 +1,10 @@
-# Adversarial review and safety case — `odji-rc-spoof`
+# Adversarial review and safety case — FPV RC3 Spoofer
 
-**Date:** 2026-12-27
-**Scope:** rooted DJI Goggles N3/G3 (`e3t_zv300`, fw 0900/1000) + Jumper
-Bumblebee USB-HID + `neo2-rc-spoof` → DUSS `0x01/0x02` (13 B) to host
-`0x0e00` (Sparrow2/vt_gnd:0 `HIGH_TRA`) → DJI Neo 2 O4.
+**Date:** 2026-12-27 (historical review; product renamed/refactored 2027-01-01)
+**Scope:** rooted DJI Goggles N3/G3 (`e3t_zv300`) + USB-HID radio (Bumblebee)
++ `fpv-rc3-spoof` (legacy id `neo2-rc-spoof`) → DUSS `0x01/0x02` (13 B) to
+host `0x0e00` (Sparrow2/vt_gnd:0 `HIGH_TRA`) → DJI Neo 2 O4 (`neo2_n3` target).
+Legacy `neo2-rc-*` flag/log filenames remain compatibility aliases.
 
 ## 0. Bottom line (adversarial conclusion)
 

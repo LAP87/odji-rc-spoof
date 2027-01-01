@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build mod_neo2_rc_spoof.so for aarch64/bionic (standalone repo).
+# Build mod_fpv_rc3_spoof.so for aarch64/bionic (standalone repo).
 set -eu
 cd "$(dirname "$0")"
 OUT="${OUT:-../build}"
@@ -17,12 +17,15 @@ EXTRA=""
 if [ -n "${N2_STATE_DIR:-}" ]; then
     EXTRA="-DN2_STATE_DIR=\"$N2_STATE_DIR\""
 fi
+if [ -n "${N2_IDENTITY_OFFSET:-}" ]; then
+    EXTRA="$EXTRA -DN2_IDENTITY_OFFSET=$N2_IDENTITY_OFFSET"
+fi
 if command -v "$CC" >/dev/null 2>&1; then
     "$CC" -O2 -Wall -Wextra -fPIC -fvisibility=hidden -I. $EXTRA -shared \
-        -o "$OUT/mod_neo2_rc_spoof.so" neo2_rc_spoof.c rc_core.c rc_profile.c
-    file "$OUT/mod_neo2_rc_spoof.so"
+        -o "$OUT/mod_fpv_rc3_spoof.so" fpv_rc3_spoof.c rc_core.c rc_profile.c rc_target.c
+    file "$OUT/mod_fpv_rc3_spoof.so"
 else
     echo "no aarch64-linux-android28-clang found; syntax check only" >&2
-    gcc -fsyntax-only -I. -Wall -Wextra neo2_rc_spoof.c rc_core.c rc_profile.c
+    gcc -fsyntax-only -I. -Wall -Wextra fpv_rc3_spoof.c rc_core.c rc_profile.c rc_target.c
     exit 0
 fi

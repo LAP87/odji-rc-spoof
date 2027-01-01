@@ -1,8 +1,9 @@
-# Safety rules and gate checklist — `odji-rc-spoof`
+# Safety rules and gate checklist — FPV RC3 Spoofer
 
 **Read this before touching goggles or aircraft.** This project is rooted
-research on software-only spoofing of a DJI FPV RC3 via goggles. It has been
-live-tested on N3 fw1300 + Neo 2 (props-off bench and a small props-on cage),
+research on software-only spoofing of a DJI FPV Remote Controller 3 via
+goggles. It has been live-tested on N3 fw1300 + Neo 2 (props-off bench and a
+small props-on cage) and on N3 fw1500 (target `neo2_n3`) through Tinkerglass,
 but it is not approved as a general flight solution and no software-only method
 here can be called 100% safe for flight (see `ADVERSARIAL_REVIEW.md`).
 
@@ -21,11 +22,14 @@ here can be called 100% safe for flight (see `ADVERSARIAL_REVIEW.md`).
   C2/SF button bits; in `0.7.0` the separate `neo2-rc-buttons` flag is needed.
   Keep Motion 3 off while flying with Bumblebee (simultaneous controllers
   prevented lift in the 2026-12-31 test).
-- **Profile file is not a safety bypass:** `neo2-rc.conf` can remap
-  controller/target fields but cannot enable air/Manual or bypass `rc-kill`,
-  `neo2-rc-air`, or `neo2-rc-allow-manual`. Malformed profile fails closed.
-  Use `profiles/templates/observer_only_generic_hid.conf` (`backend=none`,
-  `identity=none`) for new-controller bring-up.
+- **Profile/target files are not a safety bypass:** the controller profile
+  (`neo2-rc.conf` legacy filename) and target profile (`targets/<id>.conf`)
+  can remap/select the target but cannot enable air/Manual or bypass
+  `rc-kill` or the air/manual gates (Tinkerglass config or legacy flag files).
+  Malformed controller profile, malformed/missing target or unknown keys fail
+  closed. Use `profiles/templates/observer_only_generic_hid.conf`
+  (`backend=none`, `identity=none`) for new-controller bring-up; new targets
+  stay observer-only until verified props-off.
 - **Never rely on software kill for flight.** `rc-kill` / neutral frames are
   not proven to stop motors; physical aircraft battery disconnect/power button
   is the last-resort stop. Keep physical cutoff ready on any powered test.
@@ -35,8 +39,9 @@ here can be called 100% safe for flight (see `ADVERSARIAL_REVIEW.md`).
   N3 awake/charged, keep tests short (low battery), only touch N3 when no
   other OpenCode session holds it, and clean up hooks, agent daemon, DCS
   files, test flags/state/logs when done.
-- **Do not overwrite/delete `/vendor/tg_*`**; back up original
-  `/vendor/mod_neo2_rc_spoof.so` and restore it; leave `/vendor` read-only.
+- **Do not overwrite/delete `/vendor/tg_*`**; back up any pre-existing vendor
+  mod (legacy `mod_neo2_rc_spoof.so` or Tinkerglass install) and restore it;
+  leave `/vendor` read-only.
 - **FC parameters:** the current Manual research rig deliberately keeps
   `fswitch_selection_2_0=0x00` (verified by boot routine); restore `0x07`
   (read back via `0x03/F8`) only when returning to stock/non-Manual use.

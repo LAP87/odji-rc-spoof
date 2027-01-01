@@ -1,89 +1,96 @@
-# `neo2-rc-spoof` mod (product snapshot `1.0.0-product`)
+# `fpv-rc3-spoof` mod — FPV RC3 Spoofer (`1.2.0`)
 
-Also builds as a Tinkerglass preload mod (`-DN2_TG_MOD`, manifest `mod.json`):
-`TG_MOD("neo2_rc_spoof")` + `tg_mod_init()`, fw1500 identity field offset
-`N2_IDENTITY_OFFSET=0x134` (fw1300 used `0x12c`). Installed and healthy on N3
-fw `01.01.1500` via Tinkerglass on 2026-12-31.
+Strict **FPV Remote Controller 3** (`rc171`, type 6) identity spoofer and
+13-byte S13 stick/mode injector for `dji_glasses` on rooted DJI goggles.
+Public product/UI name: **FPV RC3 Spoofer**.
 
-`neo2_rc_spoof.c` is an `LD_PRELOAD` mod for `dji_glasses` (Android/aarch64
-bionic, API 28, NDK r27c) exporting `odji_mod_entry()` from `api.h`. It is
-profile-driven via optional `neo2-rc.conf` (`rc_profile.c/h`): controller
-VID/PID/name/axes, arm threshold/deadband/invert, payload stick-mode/mode
-bytes, DUSS host, backend (`duss_0e00|none`) and identity (`rc171|none`).
-Invalid profile fails closed (disables spoof/air); runtime flags remain
-hard-coded and cannot be bypassed.
+Also builds as a Tinkerglass preload mod (`-DN2_TG_MOD`, root `mod.json`):
+`TG_MOD("fpv_rc3_spoof")` + `tg_mod_init()`. The first target profile is
+`neo2_n3` (Neo 2 + Goggles N3 fw 01.00.1500); its identity offset is `0x134`
+(legacy fw1300 target used `0x12c`). The existing N3 installation of the
+previous `neo2_rc_spoof` 1.1.0 id is untouched until explicitly reinstalled.
 
-## Behavior
+`fpv_rc3_spoof.c` is an `LD_PRELOAD` mod for `dji_glasses` (Android/aarch64
+bionic, API 28, NDK r27c) exporting `odji_mod_entry()` from `api.h` when built
+without Tinkerglass. It is split into:
+
+- `rc_core.c/h` — controller axes, mode/arm/failsafe FSM, S13 payload builder.
+- `rc_profile.c/h` — strict controller profile from `neo2-rc.conf` (legacy
+  state filename kept for compatibility): controller VID/PID/name/axes,
+  thresholds/deadband/invert, `target.id`.
+- `rc_target.c/h` + `targets/*.conf` — strict aircraft/goggles target profiles:
+  identity string/type/offset, backend/DUSS host, payload mode map, button
+  layout, Manual fswitch requirement. Built-in `neo2_n3`; additional ids load
+  from `/data/local/odji/targets/<id>.conf`. Unknown/invalid target fails
+  closed (disables spoof/air).
+- `fpv_rc3_spoof.c` — dji_glasses hooking, evdev reader, air/UI injector,
+  status/logging. Legacy `N2_*` internal names and state filenames are kept so
+  existing N3 flags/log tooling remain compatible.
+
+Runtime safety gates cannot be bypassed by profiles: identity/enabled, air,
+Manual allow, `rc-kill`; a controller profile may explicitly force safe
+observer mode with `backend=none` / `identity=none`.
+
+## Behavior (built-in `neo2_n3` target)
 
 - Interposes RC identity getters to present **FPV RC3 (`rc171`, type 6)** while
-  `neo2-rc-spoof-spoof` exists, `rc-kill` does not, and handoff is not latched:
-  `RCProductTypeManager::getRCType` (6), `isRCTypeValid` (1),
-  `isStandardController` (0), and forces `updateRCInfo(6)`.
-  `getRcLinkStatus`, `setRCLinkStatus`, `getGfskState`, `calculateRcSignalPercent`
-  and `getRCSignalPercent` report connected/4/100 **only while Bumblebee HID
-  evdev is actually open**; on HID loss they report offline/0 (truthful UI).
-- Reads Bumblebee evdev strictly (`VID 0x1209`, `PID 0x4f54`, name contains
-  `Bumblebee`) and maps:
-  - CH1 `ABS_X` roll, CH2 `ABS_Y` pitch, CH3 `ABS_Z` throttle,
-    CH4 `ABS_RX` yaw
-  - CH5 `ABS_RY` SF switch (local arm interlock), CH6 `ABS_RZ` SB 3-position
-    mode (Normal/Sport/Manual), CH7/CH8 P1/P2 dials → single `aux`
-  - buttons via `rc_key_to_mask()` (`0x130..0x13f` → bits 0..15,
-    `0x2c0..0x2c7` → bits 16..23)
-- **Air injection** (13-byte DUSS `0x01/0x02` to host `0x0e00` via
-  GimbalManager DUSS client) requires **both** `neo2-rc-spoof-spoof` and
-  `neo2-rc-air`.
-- **Manual mode** (`payload[12] bits 2..3 = 1`) is clamped to Normal unless
-  `neo2-rc-allow-manual` exists. Since `0.8.0-manualflight`, allow-manual also
-  enables the C2/SF and button-bit path (same as `neo2-rc-buttons`), fixing the
-  "SF never arms in Manual" footgun; `0.7.0` required separate buttons flag.
-- On HID loss/kill/spoof disable/air-flag removal, sends a 5-frame safe-neutral
-  burst (Normal, throttle low) at 20 ms spacing and stops air injection; on
-  default HID loss also sends local UI neutral and stops local UI injection so
-  OSD shows offline/0 instead of stale sticks or synthetic link.
-- On link loss, `rc_core` clears raw axes/mode/arm state; reconnect stays
-  fail-safe until fresh events arrive; held SF at boot does not arm.
-- Button bits are disabled by default. `neo2-rc-buttons` (or
-  `neo2-rc-allow-manual` since `0.8.0`) enables mode-3 S13 bits: SF→C2
-  start/stop, SW1=C1, SW3 photo/start, SW4 pause/stop. C1/record/shutter and
-  customization bits are only partially live-verified; test new bits props-off.
+  enabled, not killed, and not in handoff: `RCProductTypeManager::getRCType`
+  (6), `isRCTypeValid` (1), `isStandardController` (0), and forces
+  `updateRCInfo(6)`. Link/signal report connected/100 only while the configured
+  HID evdev is actually open; on HID loss they report offline/0.
+- Strictly reads Bumblebee evdev (`VID 0x1209`, `PID 0x4f54`, name contains
+  `Bumblebee` by default; controller profile can remap):
+  CH1 roll, CH2 pitch, CH3 throttle, CH4 yaw, CH5 SF arm, CH6 SB
+  Normal/Sport/Manual, CH7/CH8 aux dials; 24 HID buttons via
+  `rc_key_to_mask()`.
+- **Air injection** sends 13-byte DUSS `0x01/0x02` to the target's DUSS host
+  (default `0x0e00` via GimbalManager client) and requires identity + air
+  gates. Target `neo2_n3` maps stick mode 3, Normal/Sport/Manual 2/3/1.
+- **Manual** is clamped to Normal unless allowed; target
+  `manual.fswitch_selection=0x00` requires FC `fswitch_selection_2_0=0x00`.
+- On HID loss/kill/spoof-disable/air-off, sends a 5-frame safe-neutral burst
+  (Normal, throttle low; C2 mid when target has `rc3_s13` buttons) at 20 ms
+  spacing, stops air/UI injection and reports truthful offline link/signal.
+  Optional `failsafe_release` skips the burst; `handoff` releases hooks.
+- `rc_core` clears inputs on link loss, requires fresh events after reconnect,
+  never arms from a held SF at boot, and uses an off→on SF edge with throttle
+  low.
 
-## State files (default `/data/local/tmp/odji/`; override `-DN2_STATE_DIR=...`)
+## State files (legacy names; default `/data/local/odji/`, override `-DN2_STATE_DIR=...`)
 
 | File | Meaning |
 |---|---|
-| `neo2-rc-spoof-spoof` | Identity/UI spoof enable |
-| `neo2-rc-air` | Air `0x0e00` injection enable (in addition to spoof flag; backend must be `duss_0e00`) |
-| `neo2-rc.conf` | Optional strict profile file (see `profiles/README.md`, `docs/ARCHITECTURE.md`) |
-| `neo2-rc-allow-manual` | Permit Manual mode value 1 (otherwise Normal); also enables C2/SF/button bits in `0.8.0` |
-| `neo2-rc-buttons` | Enable mode-3 S13 button/C2 bits (still needed in `0.7.0` for Manual SF) |
-| `neo2-rc-failsafe-release` | HID loss skips safe-neutral burst for FC failsafe/RTH testing (untested in flight) |
-| `neo2-rc-handoff` | HID loss releases spoof hooks toward real RC/Motion 3 (code path not yet live-tested) |
+| `neo2-rc-spoof-spoof` | Legacy non-TG identity/UI enable (TG uses config `enabled`) |
+| `neo2-rc-air` | Legacy non-TG air enable (TG uses config `air`) |
+| `neo2-rc-allow-manual` | Legacy Manual allow (TG uses config `manual`) |
+| `neo2-rc-buttons` | Legacy button/C2 enable (TG uses config `buttons`) |
+| `neo2-rc-failsafe-release` | Cage test: HID loss skips safe-neutral burst |
+| `neo2-rc-handoff` | Experimental HID-loss hook release toward real RC/Motion 3 |
 | `rc-kill` | Kill/disable: safe-neutral burst + stop |
-| `neo2-rc-spoof.log` | Append-only diagnostic log (unbounded in this snapshot) |
-| `neo2-rc-spoof.state` | Current canonical state snapshot |
+| `neo2-rc.conf` | Optional strict controller profile (`target.id` selects target) |
+| `targets/<id>.conf` | Optional external target profile; built-in `neo2_n3` needs none |
+| `neo2-rc-spoof.log` / `.state` | Diagnostic log / canonical state snapshot |
 
 ## Build / test
 
 ```sh
-sh test_host.sh                         # gcc host unit tests (core + profile)
-OUT=../build sh build.sh                # NDK aarch64-linux-android28-clang
+sh src/test_host.sh                         # gcc host tests (core + profile + target)
+OUT=../build sh src/build.sh                # NDK aarch64-linux-android28-clang
 # optional state path override:
-# N2_STATE_DIR=/data/local/odji OUT=../build sh build.sh
-# custom state dir:
-#   CC=... sh build.sh with -DN2_STATE_DIR=/data/local/odji if needed
+# N2_STATE_DIR=/data/local/odji OUT=../build sh src/build.sh
 ```
+
+Tinkerglass manifest: root `mod.json` (id `fpv_rc3_spoof`, name
+`FPV RC3 Spoofer`, config `target` default `neo2_n3`, build includes
+`rc_target.c`). Legacy standalone manifest: `src/mod.json`.
 
 ## Deployment notes
 
-- Install via existing `libodji_loader.so`/mod flow; keep `/vendor` read-only
-  after install; back up the original `mod_neo2_rc_spoof.so` first.
-- Single `dji_glasses` instance only; else GimbalManager client unresolved.
-- If launched from `sys_perf`/service hook, move UI PID to
-  `/dev/cpuctl/cgroup.procs` for ~50 Hz. The live N3 bench used
-  `/data/local/odji` (because ADB `su` cannot traverse `/data/local/tmp/odji`);
-  compile with `-DN2_STATE_DIR=/data/local/odji` if using that path.
-- Hardened source through `0.7.0` is live-tested on N3 fw1300 + Neo 2
-  (props-off bench and small props-on cage). `1.0.0-product` (build13) is built
-  and host-tested but awaits live deploy/validation; keep physical battery
-  cutoff and treat failsafe/RTH/handoff as unproven. See `product/README.md`.
+- The working N3 currently runs the old Tinkerglass mod id `neo2_rc_spoof`
+  1.1.0; this rename/refactor is local/offline until deliberately installed.
+- Install via Tinkerglass or legacy loader; keep `/vendor` read-only, back up
+  any pre-existing vendor mod before overwrite; single `dji_glasses` instance.
+- Keep `/data/local/odji` or compile `-DN2_STATE_DIR=/data/local/odji` for the
+  live N3 layout (ADB `su` could not traverse `/data/local/tmp/odji`).
+- Research/alpha only; keep physical battery cutoff, props-off/cage for new
+  targets, and treat failsafe/RTH/handoff as unproven.
