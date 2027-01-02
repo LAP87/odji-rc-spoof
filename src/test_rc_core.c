@@ -245,6 +245,36 @@ static int c2_step(rc_core_t *c, rc_c2_state_t *c2, uint32_t now,
                         st->arm_switch);
 }
 
+static void test_arm_requires_observed_sf_off(void)
+{
+    rc_config_t cfg;
+    rc_config_default(&cfg);
+    cfg.mode_debounce_ms = 0;
+    rc_core_t c;
+    rc_core_init(&c, &cfg);
+    rc_state_t st;
+
+    /* After reconnect, other axes may arrive before the arm axis. The missing
+     * arm axis must not be treated as an observed SF-off sample. */
+    rc_core_set_abs(&c, RC_AXIS_Z, 0, 10);
+    rc_core_set_abs(&c, RC_AXIS_RZ, 2048, 10);
+    rc_core_update(&c, 10, &st);
+    assert(st.mode == RC_MODE_MANUAL && !st.armed && !st.arm_switch);
+
+    /* First observed arm value is SF high: capture without arming. */
+    rc_core_set_abs(&c, RC_AXIS_RY, 2048, 20);
+    rc_core_update(&c, 20, &st);
+    assert(st.arm_switch && !st.armed);
+
+    /* Only a real observed SF off->on edge can arm. */
+    rc_core_set_abs(&c, RC_AXIS_RY, 0, 30);
+    rc_core_update(&c, 30, &st);
+    assert(!st.arm_switch && !st.armed);
+    rc_core_set_abs(&c, RC_AXIS_RY, 2048, 40);
+    rc_core_update(&c, 40, &st);
+    assert(st.arm_switch && st.armed && !st.failsafe);
+}
+
 static void test_c2_latched_across_mode_change(void)
 {
     rc_config_t cfg;
@@ -385,6 +415,7 @@ int main(void)
     test_deadband_invert();
     test_mode_debounce();
     test_arm_interlock_and_failsafe();
+    test_arm_requires_observed_sf_off();
     test_c2_latched_across_mode_change();
     test_rth_payload();
     test_key_to_mask();

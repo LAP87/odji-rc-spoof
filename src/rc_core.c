@@ -184,12 +184,16 @@ void rc_core_update(rc_core_t *c, uint32_t now_ms, rc_state_t *out)
     int failsafe = stale || c->kill;
 
     int arm_switch = a >= c->cfg.arm_threshold;
+    int have_arm = c->cfg.axis_arm >= 0 &&
+                   c->cfg.axis_arm < RC_AXIS_COUNT &&
+                   c->has[c->cfg.axis_arm];
     /* ARM interlock: rising edge only, throttle low, not failsafe/kill.
-     * arm_prev < 0 means first sample: capture it without arming, so a
-     * switch held ON at boot/reconnect cannot arm on the first event. */
-    if (c->arm_prev < 0) {
+     * arm_prev < 0 means the arm axis has not been observed yet: capture its
+     * first real value without arming, so a switch held ON at boot/reconnect
+     * (or missing from evdev until its first event) cannot arm on first sight. */
+    if (!have_arm || c->arm_prev < 0) {
         c->armed = 0;
-        c->arm_prev = arm_switch;
+        c->arm_prev = have_arm ? arm_switch : -1;
     } else {
         if (arm_switch && c->arm_prev == 0 && thr <= 0.05f && !failsafe)
             c->armed = 1;

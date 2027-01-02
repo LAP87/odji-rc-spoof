@@ -1,4 +1,4 @@
-# `fpv-rc3-spoof` mod — FPV RC3 Spoofer (`1.3.2`)
+# `fpv-rc3-spoof` mod — FPV RC3 Spoofer (`1.3.3`)
 
 Strict **FPV Remote Controller 3** (`rc171`, type 6) identity spoofer and
 13-byte S13 stick/mode injector for `dji_glasses` on rooted DJI goggles.

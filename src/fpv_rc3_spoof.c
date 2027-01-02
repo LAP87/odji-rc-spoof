@@ -6,9 +6,10 @@
  * axes with rc_core, enforces SB=N/S/M and SF=ARM interlock, and injects
  * target-profiled DUSS 0x01/0x02 frames (default Neo 2 / N3 Sparrow2 host
  * 0x0e00) only when BOTH identity and air gates are enabled. Manual mode is
- * clamped to Normal unless allowed. HID loss/reset/kill sends a short
- * safe-neutral burst (Normal, throttle low) and stops injection; HID reconnect
- * requires fresh events (no stale sticks).
+ * clamped to Normal unless allowed. HID loss defaults to an explicit RC3
+ * Pause/RTH long-press fallback (safe-neutral opt-out); kill/air-off/spoof-off
+ * send a short safe-neutral burst (Normal, throttle low, C2 mid) and stop
+ * injection; HID reconnect requires fresh events before air injection resumes.
  * No RF, no vendor code, no /system writes. MIT, original code.
  *
  * Public product name: FPV RC3 Spoofer. Internal N2_* state/file names are
@@ -709,9 +710,10 @@ static void inject_safe_neutral(void)
     zero.mode = RC_MODE_NORMAL;
     uint8_t payload[13];
     rc_build_stick_payload_ex(&zero, &g_profile.payload, payload);
-    if (target_buttons_supported() &&
-        (buttons_active() || access(N2_BUTTONS, F_OK) == 0)) {
-        /* C2 mid stops an M-mode arm/C2 burst; no short/long button pulses. */
+    if (target_buttons_supported()) {
+        /* Always send S13 idle/C2 mid on safe-neutral, even when the buttons
+         * config is off or air/spoof was just disabled, so kill/air-off/
+         * spoof-off cannot leave C2 up or a latched run state. */
         payload[10] = 0x40;
         payload[11] = 0x0c;
         payload[12] = (uint8_t)(payload[12] & 0x0c);
@@ -730,23 +732,27 @@ static int inject_rth_fallback(int c2_down)
 {
     const int hold_frames =
         (N2_RTH_HOLD_MS + N2_RTH_SPACING_MS - 1) / N2_RTH_SPACING_MS;
+    int sent = 0;
     for (int i = 0; i < hold_frames && g_run; i++) {
+        if (!g_run) return -1;
         if (access(N2_KILL, F_OK) == 0 || !spoof_active() || !air_active())
             return -1;
         uint8_t payload[13];
         rc_build_rth_payload_ex(&g_profile.payload, c2_down, 1, payload);
-        (void)inject_stick(payload);
+        if (inject_stick(payload) == 0) sent++;
         if (i + 1 < hold_frames) usleep(N2_RTH_SPACING_MS * 1000);
     }
     for (int i = 0; i < N2_RTH_RELEASE_FRAMES && g_run; i++) {
+        if (!g_run) return -1;
         if (access(N2_KILL, F_OK) == 0 || !spoof_active() || !air_active())
             return -1;
         uint8_t payload[13];
         rc_build_rth_payload_ex(&g_profile.payload, c2_down, 0, payload);
-        (void)inject_stick(payload);
+        if (inject_stick(payload) == 0) sent++;
         if (i + 1 < N2_RTH_RELEASE_FRAMES) usleep(N2_RTH_SPACING_MS * 1000);
     }
-    return 0;
+    if (!g_run) return -1;
+    return sent > 0 ? 0 : -2;
 }
 
 #ifdef N2_TG_MOD
@@ -837,14 +843,15 @@ static void *worker(void *arg)
     uint32_t last_state_log = 0, last_scan = 0, last_inject = 0, last_local = 0;
     uint32_t worker_t0 = mono_ms();
     int probe_done = 0;
+    int await_fresh_input = 1, await_reconnect_logged = 0;
     rc_state_t prev;
     memset(&prev, 0, sizeof prev);
     prev.mode = -1;
     while (g_run) {
         uint32_t now = mono_ms();
-        if (g_handoff && access(N2_SPOOF, F_OK) != 0) {
+        if (g_handoff && !spoof_flag_present()) {
             g_handoff = 0;
-            n2_log("handoff cleared (spoof flag removed); spoof hooks re-armed");
+            n2_log("handoff cleared (spoof disabled/killed); spoof hooks re-armed");
         }
         if (!probe_done && now - worker_t0 >= 2000) {
             probe_done = 1;
@@ -903,6 +910,7 @@ static void *worker(void *arg)
                 }
             }
         }
+        if (fd < 0) g_aux = 0.0f; /* never carry a stale dial value across HID loss */
         g_hid_online = (fd >= 0) ? 1 : 0;
         rc_core_set_link(&g_core, fd >= 0);
         rc_core_update(&g_core, now, &prev);
@@ -972,29 +980,45 @@ static void *worker(void *arg)
                 last_local = now;
             }
             if (air_active()) {
+                if (fd >= 0 && await_fresh_input) {
+                    if (prev.valid) {
+                        await_fresh_input = 0;
+                        await_reconnect_logged = 0;
+                        n2_log("fresh HID input received; air injection enabled");
+                    } else if (!await_reconnect_logged) {
+                        await_reconnect_logged = 1;
+                        n2_log("HID open; waiting for fresh input before starting air injection");
+                    }
+                }
                 if (fd >= 0 && now - last_inject >= 20) {
-                    rc_state_t tx = prev;
-                    if (!manual_allowed() && tx.mode == RC_MODE_MANUAL)
-                        tx.mode = RC_MODE_NORMAL;
-                    uint8_t payload[13];
-                    rc_build_stick_payload_ex(&tx, &g_profile.payload, payload);
-                    if (buttons_active()) {
-                        uint8_t s10, s11, s12b;
-                        buttons_update(now, prev.buttons, 1,
-                                       tx.mode == RC_MODE_MANUAL,
-                                       prev.armed, prev.arm_switch,
-                                       &s10, &s11, &s12b);
-                        apply_button_bits(payload, s10, s11, s12b);
+                    if (await_fresh_input) {
+                        /* Do not send a failsafe/C2-mid frame before fresh HID
+                         * events after a HID-loss fallback: it could cancel RTH
+                         * or stop motors while the aircraft is returning home. */
                     } else {
-                        buttons_reset();
+                        rc_state_t tx = prev;
+                        if (!manual_allowed() && tx.mode == RC_MODE_MANUAL)
+                            tx.mode = RC_MODE_NORMAL;
+                        uint8_t payload[13];
+                        rc_build_stick_payload_ex(&tx, &g_profile.payload, payload);
+                        if (buttons_active()) {
+                            uint8_t s10, s11, s12b;
+                            buttons_update(now, prev.buttons, 1,
+                                           tx.mode == RC_MODE_MANUAL,
+                                           prev.armed, prev.arm_switch,
+                                           &s10, &s11, &s12b);
+                            apply_button_bits(payload, s10, s11, s12b);
+                        } else {
+                            buttons_reset();
+                        }
+                        int r = inject_stick(payload);
+                        if (r == 0 && !g_injected) {
+                            n2_log("air injection started (air=1 allow_manual=%d buttons=%d)",
+                                   manual_allowed(), buttons_active());
+                            g_injected = 1;
+                        }
+                        last_inject = now;
                     }
-                    int r = inject_stick(payload);
-                    if (r == 0 && !g_injected) {
-                        n2_log("air injection started (air=1 allow_manual=%d buttons=%d)",
-                               manual_allowed(), buttons_active());
-                        g_injected = 1;
-                    }
-                    last_inject = now;
                 } else if (fd < 0 && g_injected) {
                     /* HID link lost: default is an explicit RTH fallback
                      * (Pause/RTH long-press bit7, centered sticks, Normal,
@@ -1006,6 +1030,8 @@ static void *worker(void *arg)
                     int c2_was_down = g_c2.down;
                     buttons_reset();
                     g_injected = 0;
+                    await_fresh_input = 1;
+                    await_reconnect_logged = 0;
                     if (g_local_started) {
                         inject_local_safe_neutral();
                         g_local_started = 0;
@@ -1018,8 +1044,11 @@ static void *worker(void *arg)
                         n2_log("HID lost; sending RTH fallback (bit7 long hold %d ms, C2=%s)",
                                N2_RTH_HOLD_MS,
                                c2_was_down ? "down" : "mid");
-                        if (inject_rth_fallback(c2_was_down) == 0) {
+                        int rr = inject_rth_fallback(c2_was_down);
+                        if (rr == 0) {
                             n2_log("HID lost; RTH fallback sent and air injection stopped");
+                        } else if (rr == -2) {
+                            n2_log("HID lost; RTH fallback failed (no frames accepted); air injection stopped");
                         } else {
                             n2_log("HID lost; RTH fallback aborted; sending safe-neutral burst");
                             inject_safe_neutral();
@@ -1089,7 +1118,7 @@ __attribute__((visibility("default"))) int tg_mod_init(const tg_host *host)
     if (mod_init() != 0) return -1;
     tg_status_update();
     n2_log("fpv-rc3-spoof Tinkerglass mod %s started (state=%s)",
-           "1.3.2", N2_STATE_DIR);
+           "1.3.3", N2_STATE_DIR);
     return 0;
 }
 #else
@@ -1102,7 +1131,7 @@ static int mod_register_menu(const char *label, odji_menu_cb cb, void *ud)
 
 static const odji_mod_t MOD = {
     .name = "fpv-rc3-spoof",
-    .version = "1.3.2",
+    .version = "1.3.3",
     .api_version = ODJI_MOD_API_VERSION,
     .init = mod_init,
     .exit = mod_exit,

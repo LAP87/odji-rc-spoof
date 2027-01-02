@@ -22,7 +22,12 @@ the default HID-loss fallback to an explicit RC3 Pause/RTH long press (bit7
 held ~2.5 s, centered sticks, Normal, C2 run state preserved) instead of the
 old motor-stop safe-neutral burst; `rth_fallback=0` / legacy
 `neo2-rc-safe-neutral` restores safe-neutral. RTH fallback is host-tested
-only, not yet live-verified.
+only, not yet live-verified. `1.3.3` hardens the pre-test audit findings:
+safe-neutral now always sends S13 C2 mid/S11 idle regardless of buttons/air/
+spoof/kill state; aux dial is cleared on HID loss; reconnect after a HID-loss
+fallback waits for fresh input before air injection starts/resumes, including
+at process start (so an early failsafe/C2-mid frame cannot cancel RTH); and arm interlock waits until the SF
+axis has actually been observed rather than treating a missing axis as off.
 
 - **`neo2_n3`** (Goggles N3 fw `01.00.1500` / build `41539`): identity
   `rc171`/type 6 at offset `0x134`, 13-byte DUSS `0x01/0x02` to Sparrow2 host

@@ -145,6 +145,43 @@ where applicable.
     all fallback. **Not live-verified:** props-off/cage and Signal Lost
     Action=RTH/Home Point tests still required. Regression test:
     `test_rth_payload`.
+19. **Pre-test audit gaps fixed in 1.3.3:**
+    - **Safe-neutral omitted S13 idle bits when buttons/air/spoof were off:**
+      on TG builds `inject_safe_neutral()` only set C2 mid/S11 idle when
+      `buttons_active()` was true, so kill/air-off/spoof-off could emit C2 up
+      (`S10=0`) and `S11=0` instead of C2 mid/idle. **Fixed:** always apply
+      C2 mid/S11 idle for `buttons.layout=rc3_s13` targets.
+    - **Stale aux dial across HID loss:** `g_aux` was not cleared with the
+      other inputs; a reconnect plus non-aux stick event could send the old
+      dial value. **Fixed:** clear `g_aux` while `fd < 0`.
+    - **Early startup/reconnect frame:** previously air injection sent a
+      failsafe Normal/throttle-low/C2-mid frame as soon as the evdev fd opened,
+      before any fresh HID events (at process start or after a HID-loss/RTH
+      fallback); during RTH or UI restart this could cancel RTH or stop motors.
+      **Fixed:** air injection starts paused until `prev.valid` (fresh input)
+      on startup and after every HID loss; logs waiting/enabled.
+    - **Missing arm axis treated as observed off:** evdev may not emit held
+      axes on open; the first update with no arm-axis value set `arm_prev=0`,
+      so a later first SF-high event could look like off→on. **Fixed:**
+      `rc_core_update()` keeps `arm_prev=-1` until the arm axis is actually
+      present; regression test `test_arm_requires_observed_sf_off`.
+    - **RTH send failure/exit handling:** `inject_rth_fallback()` now counts
+      accepted frames (returns failure instead of logging a false “sent”) and
+      checks `g_run` during release.
+    - **Handoff clear on TG builds:** handoff used to check only the legacy
+      `neo2-rc-spoof-spoof` file, so on TG it either never cleared or cleared
+      immediately depending on that file's presence. **Fixed:** clear when
+      `spoof_flag_present()` becomes false (enabled off or kill).
+20. **Remaining pre-flight risks (not fixed in 1.3.3):** RTH bit7 long-press
+    semantics and 2.5 s hold are protocol-derived/host-tested but not
+    live-verified; the HID-loss fallback blocks the worker for ~2.5 s so a
+    reconnect during the hold is handled after the burst (fresh input is then
+    still required); SW4 long-press maps to bit7 after 600 ms (assumed
+    Pause/RTH long); Manual↔Normal in flight still changes self-leveling and
+    throttle response even though C2 no longer stops motors; a hung evdev fd
+    that never errors/EOF cannot be distinguished from a quiet controller (no
+    event-timeout failsafe); UI/tg live setting changes can alter behavior
+    mid-flight. Keep physical battery cutoff and test props-off/cage.
 
 ## 3. Residual hazards and what is still not fixed (important)
 
