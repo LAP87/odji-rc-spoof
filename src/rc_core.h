@@ -152,6 +152,14 @@ void rc_payload_cfg_default(rc_payload_cfg_t *cfg);
 void rc_build_stick_payload_ex(const rc_state_t *st,
                                const rc_payload_cfg_t *cfg, uint8_t out[13]);
 
+/* HID-loss RTH fallback payload: Normal mode, all sticks centered (throttle
+ * center), RC3 S13 buttons idle except preserved C2 run state and the
+ * Pause/RTH long-press bit7 held while hold_button != 0. Keeps C2 down if the
+ * aircraft was already running in Manual, so the fallback does not stop the
+ * motors before RTH is accepted. */
+void rc_build_rth_payload_ex(const rc_payload_cfg_t *cfg, int c2_down,
+                             int hold_button, uint8_t out[13]);
+
 /* Neutral/failsafe payload helper (UI-neutral: all 5 channels centered). */
 void rc_build_neutral_payload(uint8_t out[13]);
 

@@ -4,9 +4,9 @@
   "sdk": "^1.10.0",
   "id": "fpv_rc3_spoof",
   "name": "FPV RC3 Spoofer",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "summary": "Strict FPV Remote Controller 3 (RC3) identity spoofer and S13 stick/mode injector for DJI goggles with Neo 2; verified on Goggles N3 and Goggles 3, plus an experimental Goggles 2 target.",
-  "description": "Preload mod for dji_glasses: reads a USB-HID radio (default Jumper Bumblebee VID 1209:4f54) from evdev, spoofs FPV Remote Controller 3 identity (rc171/type 6) and injects 13-byte RC frames through the selected target profile. Built-ins: neo2_n3 (Neo 2 + Goggles N3 fw 01.00.1500, live-verified), neo2_g3 (Neo 2 + Goggles 3 fw 01.00.1600, live-verified) and neo2_g2 (Neo 2 + Goggles 2 fw 01.15.0000, experimental/open; Goggles 2 fw 01.15 has no native WA020 support). Normal/Sport/Manual (FC fswitch_selection_2_0=0x00 for Manual), CSC start/stop, latching SF->C2 Manual start/stop (C2 stays down across mode changes while SF stays armed), SW4 Pause/RTH, safe-neutral HID-loss burst, truthful offline link/signal on HID loss, and optional opt-in Motion 3 handoff (untested). More aircraft targets are loaded strictly from /data/local/odji/targets/<id>.conf. Legacy state flags (neo2-rc-spoof-spoof, neo2-rc-air, neo2-rc-allow-manual, neo2-rc-buttons) are retained for compatibility. Research/beta; keep physical battery cutoff and test props-off first. Settings appear in More -> tinkerglass -> Mods -> FPV RC3 Spoofer with live toggles and safety hints.",
+  "description": "Preload mod for dji_glasses: reads a USB-HID radio (default Jumper Bumblebee VID 1209:4f54) from evdev, spoofs FPV Remote Controller 3 identity (rc171/type 6) and injects 13-byte RC frames through the selected target profile. Built-ins: neo2_n3 (Neo 2 + Goggles N3 fw 01.00.1500, live-verified), neo2_g3 (Neo 2 + Goggles 3 fw 01.00.1600, live-verified) and neo2_g2 (Neo 2 + Goggles 2 fw 01.15.0000, experimental/open; Goggles 2 fw 01.15 has no native WA020 support). Normal/Sport/Manual (FC fswitch_selection_2_0=0x00 for Manual), CSC start/stop, latching SF->C2 Manual start/stop (C2 stays down across mode changes while SF stays armed), SW4 Pause/RTH, HID-loss Return-to-Home fallback (Pause/RTH bit7 long press, C2 run state preserved; safe-neutral opt-out), truthful offline link/signal on HID loss, and optional opt-in Motion 3 handoff (untested). More aircraft targets are loaded strictly from /data/local/odji/targets/<id>.conf. Legacy state flags (neo2-rc-spoof-spoof, neo2-rc-air, neo2-rc-allow-manual, neo2-rc-buttons) are retained for compatibility. Research/beta; keep physical battery cutoff and test props-off first. Settings appear in More -> tinkerglass -> Mods -> FPV RC3 Spoofer with live toggles and safety hints.",
   "license": "MIT",
   "authors": [
     {
@@ -87,12 +87,19 @@
       "live": true,
       "help": "Enables SF->C2 start/stop and SW1/C1, SW3 photo/start, SW4 pause/RTH bits when not in Manual (target buttons.layout=rc3_s13). In Manual this is always on when Allow Manual is on."
     },
+    "rth_fallback": {
+      "type": "bool",
+      "label": "HID loss: send RTH",
+      "default": true,
+      "live": true,
+      "help": "On controller HID loss hold RC3 Pause/RTH long-press (payload[12] bit7) for ~2.5 s with centered sticks, Normal mode and preserved C2 run state, then stop injection so the aircraft returns home instead of receiving the old motor-stop neutral burst. Unproven in flight: set Signal Lost Action=RTH, verify Home Point/GNSS and test props-off/cage first. Off: old safe-neutral burst (Normal, throttle low, C2 mid)."
+    },
     "failsafe_release": {
       "type": "bool",
-      "label": "Cage test: skip neutral burst",
+      "label": "Cage test: skip HID-loss fallback",
       "default": false,
       "live": true,
-      "help": "On HID loss stops injection immediately without the 5-frame safe-neutral burst so FC RC-loss failsafe/RTH acts. Cage/bench only; leave off for normal use."
+      "help": "On HID loss stops injection immediately without RTH fallback or safe-neutral burst so FC RC-loss failsafe acts. Cage/bench only; leave off for normal use."
     },
     "handoff": {
       "type": "bool",

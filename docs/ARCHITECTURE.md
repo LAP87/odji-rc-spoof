@@ -88,8 +88,10 @@ Shared across all targets; do not fork per drone:
   not failsafe; first sample never arms), C2 run latch held across mode
   changes while SF stays armed, failsafe = Normal/throttle low, link loss
   clears all inputs and requires fresh events, no auto-arm.
-- pure payload helpers (`rc_build_stick_payload_ex`) with profile-controlled
-  mode bytes; host tests must pass for every target change.
+- pure payload helpers (`rc_build_stick_payload_ex`, `rc_build_rth_payload_ex`)
+  with profile-controlled mode bytes; host tests must pass for every target
+  change. HID-loss fallback is an explicit RTH long-press frame by default
+  (safe-neutral opt-out); it preserves C2 run state while holding Pause/RTH.
 
 ### 3. Goggle / controller identity adapter
 

@@ -1,10 +1,10 @@
 {
   "id": "fpv-rc3-spoof",
   "name": "FPV RC3 Spoofer (hardened legacy preload candidate)",
-  "version": "1.3.1-product",
+  "version": "1.3.2-product",
   "so": "mod_fpv_rc3_spoof.so",
   "type": "app",
   "default": false,
   "preload": true,
-  "note": "Strict FPV Remote Controller 3 spoofer: optional strict controller profile (neo2-rc.conf: VID/PID/name/axes; invalid fails closed), target profile (built-in neo2_n3 or /data/local/odji/targets/<id>.conf), rc_core FSM, safe-neutral Normal burst, air-enable and Manual gates. Legacy state flag filenames remain for compatibility. MIT, original code."
+  "note": "Strict FPV Remote Controller 3 spoofer: optional strict controller profile (neo2-rc.conf: VID/PID/name/axes; invalid fails closed), target profile (built-in neo2_n3 or /data/local/odji/targets/<id>.conf), rc_core FSM, HID-loss RTH fallback (safe-neutral opt-out), air-enable and Manual gates. Legacy state flag filenames remain for compatibility. MIT, original code."
 }

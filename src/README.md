@@ -1,4 +1,4 @@
-# `fpv-rc3-spoof` mod — FPV RC3 Spoofer (`1.3.1`)
+# `fpv-rc3-spoof` mod — FPV RC3 Spoofer (`1.3.2`)
 
 Strict **FPV Remote Controller 3** (`rc171`, type 6) identity spoofer and
 13-byte S13 stick/mode injector for `dji_glasses` on rooted DJI goggles.
@@ -49,10 +49,14 @@ observer mode with `backend=none` / `identity=none`.
   gates. Target `neo2_n3` maps stick mode 3, Normal/Sport/Manual 2/3/1.
 - **Manual** is clamped to Normal unless allowed; target
   `manual.fswitch_selection=0x00` requires FC `fswitch_selection_2_0=0x00`.
-- On HID loss/kill/spoof-disable/air-off, sends a 5-frame safe-neutral burst
-  (Normal, throttle low; C2 mid when target has `rc3_s13` buttons) at 20 ms
-  spacing, stops air/UI injection and reports truthful offline link/signal.
-  Optional `failsafe_release` skips the burst; `handoff` releases hooks.
+- On HID loss, default RTH fallback holds RC3 Pause/RTH long-press
+  (`payload[12]` bit7) for 2.5 s with centered sticks, Normal mode and
+  preserved C2 run state,
+  releases it, then stops air/UI injection and reports truthful offline
+  link/signal. `rth_fallback=0` / legacy `neo2-rc-safe-neutral` restores the
+  old 5-frame safe-neutral burst (Normal, throttle low, C2 mid). Kill/disable,
+  spoof-disable and air-off still send the safe-neutral burst; optional
+  `failsafe_release` skips all fallback; `handoff` releases hooks.
 - `rc_core` clears inputs on link loss, requires fresh events after reconnect,
   never arms from a held SF at boot, and uses an off→on SF edge with throttle
   low. Once C2 is latched DOWN (SF armed in Manual), it stays DOWN across
@@ -67,7 +71,8 @@ observer mode with `backend=none` / `identity=none`.
 | `neo2-rc-air` | Legacy non-TG air enable (TG uses config `air`) |
 | `neo2-rc-allow-manual` | Legacy Manual allow (TG uses config `manual`) |
 | `neo2-rc-buttons` | Legacy button/C2 enable (TG uses config `buttons`) |
-| `neo2-rc-failsafe-release` | Cage test: HID loss skips safe-neutral burst |
+| `neo2-rc-safe-neutral` | Legacy opt-out: HID loss uses old safe-neutral burst instead of RTH fallback |
+| `neo2-rc-failsafe-release` | Cage test: HID loss skips RTH fallback/safe-neutral burst |
 | `neo2-rc-handoff` | Experimental HID-loss hook release toward real RC/Motion 3 |
 | `rc-kill` | Kill/disable: safe-neutral burst + stop |
 | `neo2-rc.conf` | Optional strict controller profile (`target.id` selects target) |

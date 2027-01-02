@@ -289,6 +289,20 @@ void rc_build_stick_payload_ex(const rc_state_t *st,
     out[12] = (uint8_t)((mv & 3u) << 2);
 }
 
+void rc_build_rth_payload_ex(const rc_payload_cfg_t *cfg, int c2_down,
+                             int hold_button, uint8_t out[13])
+{
+    if (!out) return;
+    rc_state_t st;
+    memset(&st, 0, sizeof st);
+    st.mode = RC_MODE_NORMAL;
+    st.throttle = 0.5f; /* centered sticks / neutral throttle */
+    rc_build_stick_payload_ex(&st, cfg, out);
+    out[10] = c2_down ? 0x80 : 0x40; /* preserve C2 down/run if already armed */
+    out[11] = 0x0c;
+    out[12] = (uint8_t)((out[12] & 0x0c) | (hold_button ? 0x80 : 0));
+}
+
 void rc_build_stick_payload(const rc_state_t *st, uint8_t out[13])
 {
     rc_build_stick_payload_ex(st, NULL, out);

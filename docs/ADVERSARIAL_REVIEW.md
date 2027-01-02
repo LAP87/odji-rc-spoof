@@ -133,6 +133,18 @@ where applicable.
     while SF remains armed; only SF off/disarm, HID loss, kill or disable
     forces C2 mid. Arming in Normal then switching to Manual still cannot
     start. Regression test: `test_c2_latched_across_mode_change`.
+18. **HID-loss fallback changed to explicit RTH (1.3.2, host-tested only):**
+    the old default safe-neutral burst set Normal + throttle low + C2 mid and
+    could stop the motors/fall instead of returning home. **Fixed:** default
+    HID-loss fallback now sends `rc_build_rth_payload_ex()` for ~2.5 s:
+    centered sticks, Normal mode, Pause/RTH long-press bit7 held, and C2 down preserved
+    if it was latched before HID loss (so Manual flight is not motor-stopped);
+    it then sends release frames and stops injection. `rth_fallback=0` or
+    legacy `neo2-rc-safe-neutral` restores the old safe-neutral burst;
+    kill/air-off/spoof-disable still safe-neutral; `failsafe_release` skips
+    all fallback. **Not live-verified:** props-off/cage and Signal Lost
+    Action=RTH/Home Point tests still required. Regression test:
+    `test_rth_payload`.
 
 ## 3. Residual hazards and what is still not fixed (important)
 

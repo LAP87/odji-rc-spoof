@@ -203,6 +203,40 @@ static void test_payload_golden(void)
     assert(((p[12] >> 2) & 3) == 0);
 }
 
+static void test_rth_payload(void)
+{
+    uint8_t p[13], neutral[13];
+    rc_state_t st;
+    memset(&st, 0, sizeof st);
+    st.mode = RC_MODE_NORMAL;
+    st.throttle = 0.5f;
+    rc_build_stick_payload(&st, neutral);
+
+    /* HID-loss RTH hold: centered sticks, Normal, bit7 long press, C2 preserved. */
+    rc_build_rth_payload_ex(NULL, 0, 1, p);
+    assert(memcmp(p, neutral, 9) == 0); /* bytes 0..8 match neutral sticks */
+    assert(p[9] == 0x0c);              /* stick mode 3 */
+    assert(p[10] == 0x40);             /* C2 mid when not armed */
+    assert(p[11] == 0x0c);
+    assert(p[12] == ((2u << 2) | 0x80)); /* Normal + Pause/RTH long bit7 */
+
+    /* Running Manual flight: C2 must stay down during RTH fallback. */
+    rc_build_rth_payload_ex(NULL, 1, 1, p);
+    assert(p[10] == 0x80);
+    assert(p[12] == ((2u << 2) | 0x80));
+
+    /* Release frame drops only bit7, preserving C2 and Normal mode. */
+    rc_build_rth_payload_ex(NULL, 1, 0, p);
+    assert(p[10] == 0x80);
+    assert(p[12] == (2u << 2));
+
+    /* Target-specific mode map is honored. */
+    rc_payload_cfg_t map = { .stick_mode = 3, .mode_normal = 1,
+                             .mode_sport = 2, .mode_manual = 3 };
+    rc_build_rth_payload_ex(&map, 0, 1, p);
+    assert(p[12] == ((1u << 2) | 0x80));
+}
+
 static int c2_step(rc_core_t *c, rc_c2_state_t *c2, uint32_t now,
                    rc_state_t *st)
 {
@@ -352,6 +386,7 @@ int main(void)
     test_mode_debounce();
     test_arm_interlock_and_failsafe();
     test_c2_latched_across_mode_change();
+    test_rth_payload();
     test_key_to_mask();
     test_payload_golden();
     test_profile();

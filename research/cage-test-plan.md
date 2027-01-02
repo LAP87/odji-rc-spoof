@@ -13,10 +13,11 @@ then cage, then outdoor low-altitude.
 - Required runtime flags for air tests: `neo2-rc-spoof-spoof` +
   `neo2-rc-air` (+ `neo2-rc-buttons` for button bits in `0.7.0`, +
   `neo2-rc-allow-manual` for Manual). In `0.8.0-manualflight`, allow-manual
-  auto-enables C2/SF/button bits (built/host-tested, pending deploy). Default
-  HID loss sends safe-neutral burst; optional
-  `neo2-rc-failsafe-release` stops injection immediately for FC failsafe / RTH
-  testing. `neo2-rc-handoff` (bench/cage only, untested) stops injection
+  auto-enables C2/SF/button bits (built/host-tested, pending deploy). From
+  1.3.2 default HID loss sends an RTH long-press fallback (bit7 ~2.5 s, C2 run
+  state preserved); legacy `neo2-rc-safe-neutral` restores the old safe-neutral
+  burst. Optional `neo2-rc-failsafe-release` stops injection immediately with
+  no fallback for FC failsafe testing. `neo2-rc-handoff` (bench/cage only, untested) stops injection
   without a safe-neutral burst and releases the spoof identity/link hooks so
   stock detection can fall back to a real paired controller/Motion 3.
 - Goggles settings: `Signal Lost Action` = RTH (or deliberately Hover/Landing
@@ -37,12 +38,16 @@ then cage, then outdoor low-altitude.
    start; throttle high + SF on does not start).
 3. **Button mapping** – verify short presses against RC Bridge live mapping:
    C2/SF = CH6 Start/Stop (down/mid), SW1 = C1, SW3 = Record/Photo
-   (`payload[12]` bit0), SW4 = Pause/RTH (`payload[12]` bit4). Avoid long
-   presses unless intentionally testing. Props off.
+   (`payload[12]` bit0), SW4 = Pause/RTH short (`payload[12]` bit4) / RTH
+   long-press (bit7). Avoid long presses unless intentionally testing. Props
+   off.
 4. **HID loss modes** – start motors in Manual props off; unplug Bumblebee:
-   - default: expect safe-neutral burst + motors stop (B7 evidence).
-   - with `neo2-rc-failsafe-release`: expect injection stops with no neutral
-     burst; observe whether FC exits Manual / enters failsafe or holds state.
+   - default (1.3.2): expect RTH long-press fallback burst (bit7 ~2.5 s,
+     C2 preserved if armed, centered sticks/Normal) then injection stops.
+   - with `neo2-rc-safe-neutral`: expect old safe-neutral burst + motors stop
+     (B7 evidence).
+   - with `neo2-rc-failsafe-release`: expect injection stops with no fallback;
+     observe whether FC exits Manual / enters failsafe or holds state.
 
 ### B. Cage, props on, low throttle
 
@@ -55,7 +60,10 @@ then cage, then outdoor low-altitude.
 6. **SF off / kill** – in low hover/cage, SF off (C2 mid) should stop motors;
    confirm whether it drops (kill) – do not treat as landing.
 7. **HID loss in air** – low hover in cage:
-   - default safe-neutral burst: observe descent/stop vs fall.
+   - default RTH fallback (1.3.2): observe whether RTH is accepted and the
+     aircraft returns/hovers instead of falling; verify Home Point/GNSS and
+     Signal Lost Action=RTH first.
+   - `neo2-rc-safe-neutral`: observe descent/stop vs fall.
    - `neo2-rc-failsafe-release`: observe if FC triggers failsafe; outside with
      GPS/Home Point verify RTH/Hover/Landing behavior before relying on it.
 8. **`rc-kill` flag** – if reachable via host while linked, test at low hover;

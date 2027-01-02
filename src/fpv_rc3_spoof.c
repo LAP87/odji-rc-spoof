@@ -58,9 +58,13 @@
 #define N2_BUTTONS      N2_STATE_DIR "/neo2-rc-buttons"
 #define N2_FAILSAFE_RELEASE N2_STATE_DIR "/neo2-rc-failsafe-release"
 #define N2_HANDOFF N2_STATE_DIR "/neo2-rc-handoff"
+#define N2_SAFE_NEUTRAL N2_STATE_DIR "/neo2-rc-safe-neutral"
 #define N2_CONF         N2_STATE_DIR "/neo2-rc.conf"
 #define N2_NEUTRAL_FRAMES 5
 #define N2_NEUTRAL_SPACING_MS 20
+#define N2_RTH_HOLD_MS 2500
+#define N2_RTH_RELEASE_FRAMES 3
+#define N2_RTH_SPACING_MS 20
 
 static volatile int g_run;
 static pthread_t g_thread;
@@ -153,6 +157,22 @@ static int buttons_active(void)
 static int failsafe_release(void)
 {
     return FLAG_CFG("failsafe_release", N2_FAILSAFE_RELEASE, 0);
+}
+
+/* Default HID-loss fallback: send an RC3 Pause/RTH long press (bit7 held for
+ * 2.5 s, centered sticks, Normal mode, C2 run state preserved) so the aircraft
+ * returns home instead of receiving the old motor-stop safe-neutral burst.
+ * Disable with Tinkerglass config rth_fallback=0 or legacy file
+ * neo2-rc-safe-neutral to restore the old safe-neutral burst. */
+static int rth_fallback_enabled(void)
+{
+    if (access(N2_KILL, F_OK) == 0) return 0;
+    if (access(N2_SAFE_NEUTRAL, F_OK) == 0) return 0;
+#ifdef N2_TG_MOD
+    return cfg_bool("rth_fallback", 1);
+#else
+    return 1;
+#endif
 }
 
 /* Opt-in Motion 3 / real-RC handoff: on Bumblebee HID loss stop injecting
@@ -702,6 +722,33 @@ static void inject_safe_neutral(void)
     }
 }
 
+/* Send the HID-loss Pause/RTH long press. C2 down/run is preserved if it was
+ * latched before the controller disappeared; otherwise C2 stays mid so a
+ * disarmed aircraft cannot be started by the fallback. Returns -1 if
+ * kill/air/spoof is removed during the hold (caller then sends safe neutral). */
+static int inject_rth_fallback(int c2_down)
+{
+    const int hold_frames =
+        (N2_RTH_HOLD_MS + N2_RTH_SPACING_MS - 1) / N2_RTH_SPACING_MS;
+    for (int i = 0; i < hold_frames && g_run; i++) {
+        if (access(N2_KILL, F_OK) == 0 || !spoof_active() || !air_active())
+            return -1;
+        uint8_t payload[13];
+        rc_build_rth_payload_ex(&g_profile.payload, c2_down, 1, payload);
+        (void)inject_stick(payload);
+        if (i + 1 < hold_frames) usleep(N2_RTH_SPACING_MS * 1000);
+    }
+    for (int i = 0; i < N2_RTH_RELEASE_FRAMES && g_run; i++) {
+        if (access(N2_KILL, F_OK) == 0 || !spoof_active() || !air_active())
+            return -1;
+        uint8_t payload[13];
+        rc_build_rth_payload_ex(&g_profile.payload, c2_down, 0, payload);
+        (void)inject_stick(payload);
+        if (i + 1 < N2_RTH_RELEASE_FRAMES) usleep(N2_RTH_SPACING_MS * 1000);
+    }
+    return 0;
+}
+
 #ifdef N2_TG_MOD
 static void tg_status_update(void)
 {
@@ -949,25 +996,38 @@ static void *worker(void *arg)
                     }
                     last_inject = now;
                 } else if (fd < 0 && g_injected) {
-                    /* HID link lost: default is safe-neutral burst (Normal/
-                     * throttle low), then stop air injection. Inputs were
-                     * already cleared by rc_core_set_link(0); stale sticks
-                     * cannot return. With neo2-rc-failsafe-release present,
-                     * skip the burst so the FC's own RC-loss failsafe can be
-                     * tested in the cage. */
+                    /* HID link lost: default is an explicit RTH fallback
+                     * (Pause/RTH long-press bit7, centered sticks, Normal,
+                     * C2 run state preserved), then stop air injection.
+                     * Inputs were already cleared by rc_core_set_link(0);
+                     * stale sticks cannot return. With failsafe_release or
+                     * rth_fallback=0 (legacy neo2-rc-safe-neutral), fall back
+                     * to skipping injection / safe-neutral burst. */
+                    int c2_was_down = g_c2.down;
                     buttons_reset();
-                    if (failsafe_release()) {
-                        n2_log("HID lost; failsafe-release: stopped air injection without neutral burst");
-                    } else {
-                        inject_safe_neutral();
-                        n2_log("HID lost; sent safe-neutral burst and stopped air injection");
-                    }
+                    g_injected = 0;
                     if (g_local_started) {
                         inject_local_safe_neutral();
                         g_local_started = 0;
                         n2_log("HID lost; local UI neutral sent and injection stopped (link shown offline)");
                     }
-                    g_injected = 0;
+                    if (failsafe_release()) {
+                        n2_log("HID lost; failsafe-release: stopped air injection without neutral burst");
+                    } else if (rth_fallback_enabled() &&
+                               target_buttons_supported()) {
+                        n2_log("HID lost; sending RTH fallback (bit7 long hold %d ms, C2=%s)",
+                               N2_RTH_HOLD_MS,
+                               c2_was_down ? "down" : "mid");
+                        if (inject_rth_fallback(c2_was_down) == 0) {
+                            n2_log("HID lost; RTH fallback sent and air injection stopped");
+                        } else {
+                            n2_log("HID lost; RTH fallback aborted; sending safe-neutral burst");
+                            inject_safe_neutral();
+                        }
+                    } else {
+                        inject_safe_neutral();
+                        n2_log("HID lost; sent safe-neutral burst and stopped air injection");
+                    }
                 }
             } else if (g_injected) {
                 buttons_reset();
@@ -1029,7 +1089,7 @@ __attribute__((visibility("default"))) int tg_mod_init(const tg_host *host)
     if (mod_init() != 0) return -1;
     tg_status_update();
     n2_log("fpv-rc3-spoof Tinkerglass mod %s started (state=%s)",
-           "1.3.1", N2_STATE_DIR);
+           "1.3.2", N2_STATE_DIR);
     return 0;
 }
 #else
@@ -1042,7 +1102,7 @@ static int mod_register_menu(const char *label, odji_menu_cb cb, void *ud)
 
 static const odji_mod_t MOD = {
     .name = "fpv-rc3-spoof",
-    .version = "1.3.1",
+    .version = "1.3.2",
     .api_version = ODJI_MOD_API_VERSION,
     .init = mod_init,
     .exit = mod_exit,

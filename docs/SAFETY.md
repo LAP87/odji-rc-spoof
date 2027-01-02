@@ -61,7 +61,7 @@ here can be called 100% safe for flight (see `ADVERSARIAL_REVIEW.md`).
 | Stick axes/directions on O4 | ⚠️ pilot-visual | User visually witnessed directions in cage; not independently log-mapped axis-by-axis outdoors |
 | Arm/Start/Stop/CSC/SF/buttons | ⚠️ partial live | Normal/Sport CSC start/stop; SF/C2 latching start/stop props-off; arm guards; SW4 pause/RTH props-off observed; C1/record/customization bits still partial |
 | Gimbal dial over O4 | ❌ | CH7/CH8 mapped to single aux; air semantics unknown |
-| Failsafe on HID loss/UI crash/stop | ⚠️ partial | Default safe-neutral burst stopped motors props-off and at HID unplug; `failsafe-release`, in-flight HID loss, RTH and UI-crash failsafe unproven |
+| Failsafe on HID loss/UI crash/stop | ⚠️ partial | `1.3.2` default HID-loss fallback holds RC3 Pause/RTH long-press bit7 ~2.5 s with centered sticks/Normal/C2 preserved (host-tested only); old safe-neutral burst stopped motors props-off; `failsafe-release`, in-flight HID loss, RTH acceptance and UI-crash failsafe unproven |
 | Motion 3 handoff / dual controller | ❌ | `neo2-rc-handoff` flag was absent during the 2026-12-31 unplug test (default burst ran); both controllers active prevented lift; do not fly with both |
 | Product package / boot / keep-awake | ⚠️ built, staged | `product/` v1.0.0: host install/uninstall, backups, USB-only root ADB (TCP ADB disabled), watchdog service, forced otg_state + shutdown marker, auto fswitch=0x00; still uses exploit DCS/sys_perf bootstrap; not live-deployed/verified yet |
 | UI link/signal truthfulness | ⚠️ code change, not live-tested | `1.0.0-product` reports RC link/signal offline on HID loss and stops local UI injection; while HID is open connected/100 % is synthetic; verify in cage |
@@ -83,8 +83,8 @@ here can be called 100% safe for flight (see `ADVERSARIAL_REVIEW.md`).
 ## End-of-session cleanup checklist
 
 1. Remove `neo2-rc-air`, `neo2-rc-allow-manual`, `neo2-rc-buttons`,
-   `neo2-rc-handoff`, `neo2-rc-failsafe-release`; touch `rc-kill`; stop air
-   injection; verify log shows neutral/stop.
+   `neo2-rc-handoff`, `neo2-rc-failsafe-release`, `neo2-rc-safe-neutral`;
+   touch `rc-kill`; stop air injection; verify log shows neutral/stop.
 2. Restore `/vendor/mod_neo2_rc_spoof.so` original, md5 check, remount
    `/vendor` `ro`; verify `/vendor/tg_*` intact.
 3. For stock/uninstall restore FC params and read back

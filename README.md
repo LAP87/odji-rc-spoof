@@ -17,12 +17,18 @@ verified working** through the Tinkerglass preload `fpv_rc3_spoof`.
 `1.3.1` fixes a flight-critical C2 latch bug: switching Manual→Normal/Sport
 while SF stayed armed used to emit `C2 mid` (stop) in the same frame as the
 mode change. C2 now stays `down/run` across SB mode changes while SF remains
-armed (regression test: `test_c2_latched_across_mode_change`).
+armed (regression test: `test_c2_latched_across_mode_change`). `1.3.2` changes
+the default HID-loss fallback to an explicit RC3 Pause/RTH long press (bit7
+held ~2.5 s, centered sticks, Normal, C2 run state preserved) instead of the
+old motor-stop safe-neutral burst; `rth_fallback=0` / legacy
+`neo2-rc-safe-neutral` restores safe-neutral. RTH fallback is host-tested
+only, not yet live-verified.
 
 - **`neo2_n3`** (Goggles N3 fw `01.00.1500` / build `41539`): identity
   `rc171`/type 6 at offset `0x134`, 13-byte DUSS `0x01/0x02` to Sparrow2 host
   `0x0e00`, Normal/Sport/Manual `2/3/1`, latching SF→C2 start/stop,
-  safe-neutral HID-loss burst, truthful offline link/signal. Earlier work was
+  HID-loss RTH fallback (safe-neutral opt-out), truthful offline link/signal.
+  Earlier work was
   verified on N3 fw1300 + Neo 2 (props-off bench, small props-on cage
   Normal/Sport, Manual/SF bench tests).
 - **`neo2_g3`** (Goggles 3 fw `01.00.1600` / build `38460`): identity
@@ -117,8 +123,12 @@ in [`images/tinkerglass/`](images/tinkerglass/gallery.html).
   independently log-mapped axis-by-axis outdoors.
 - Record/shutter/C1/C2 customization bits and gimbal-dial air semantics remain
   unverified; `C1 Double` shows “Nothing”.
-- `neo2-rc-failsafe-release`, FC RTH/Signal Lost behavior, HID loss in flight,
-  and UI-crash/stream-stop failsafe are unproven.
+- The `1.3.2` HID-loss RTH fallback (Pause/RTH bit7 long-press 2.5 s hold), FC
+  RTH/Signal Lost behavior, HID loss in flight, and UI-crash/stream-stop
+  failsafe are unproven live; test props-off/cage with Signal Lost Action=RTH
+  and Home Point/GNSS before relying on them.
+- `neo2-rc-failsafe-release` (skip all HID-loss fallback) is also unproven
+  beyond bench/props-off tests.
 - `neo2-rc-handoff` (Motion 3 fallback) is unverified; simultaneous Motion 3 +
   Bumblebee prevented lift in the 2026-12-31 test, so keep Motion 3 off while
   flying with Bumblebee.
@@ -143,24 +153,28 @@ The hardened mod is **fail-closed by default**:
 | `neo2-rc-allow-manual` | Allow Manual mode value `1`. Absent = Manual is clamped to Normal. **Also auto-enables the C2/SF and button-bit path** in `0.8.0-manualflight` (same as `neo2-rc-buttons`), so SF start/stop works in Manual without a second flag; in `0.7.0` the separate buttons flag is still required. |
 | `neo2-rc-buttons` | **Gate 3 bench / Normal+Sport only.** Enable mode-3 S13 button bits: SW1=C1, SW3 photo/start (short=bit0, long>=600ms=bit5), SW4 pause/stop (short=bit4, long>=600ms=bit7). C2 (`S10` bits7-6) is driven by the latching **SF/ARM** switch: mid `0x40` = stop, down `0x80` = start/run. SF must be cycled off→on with throttle low while already in Manual; arming in Normal then switching to Manual does not start; once started, C2 stays down across Normal/Sport/Manual mode changes while SF remains armed; SF off/disarm, HID loss/kill or flag removal forces C2 mid. SW2 is unused (Bumblebee SW1–SW4 are momentary clicky buttons, not the real RC3 3-position C2 switch). Absent = zero button bytes unless `neo2-rc-allow-manual` is present. |
 | `rc-kill` | Immediate disable: force Normal/throttle-low safe-neutral burst, stop air injection. |
-| `neo2-rc-failsafe-release` | **Cage/RTH test only.** On HID loss stop air injection immediately *without* the safe-neutral burst, so the FC sees RC stream loss and its own failsafe (RTH/Hover/Landing per goggles Signal Lost Action) can be tested. Default absent = existing safe-neutral burst. |
-| `neo2-rc-handoff` | **Bench/cage test only; untested in flight.** On Bumblebee HID loss stop air/UI injection *without* a safe-neutral burst and release the RC3 identity/link/fake-signal hooks (`rc_link=0`, cached RC type reset to unknown) so stock goggles detection can fall back to a real paired controller such as Motion 3. Latched until the spoof flag is removed/re-added or `dji_glasses` restarts. Configure FC failsafe (Signal Lost Action) as fallback; dual-controller arbitration is unverified. |
+| `neo2-rc-safe-neutral` | **Legacy opt-out.** On HID loss send the old 5-frame safe-neutral burst (Normal, throttle low, C2 mid) instead of the default RTH fallback. |
+| `neo2-rc-failsafe-release` | **Cage/RTH test only.** On HID loss stop air injection immediately *without* RTH fallback or safe-neutral burst, so the FC sees RC stream loss and its own failsafe (RTH/Hover/Landing per goggles Signal Lost Action) can be tested. Default absent = RTH fallback. |
+| `neo2-rc-handoff` | **Bench/cage test only; untested in flight.** On Bumblebee HID loss stop air/UI injection *without* RTH fallback/safe-neutral burst and release the RC3 identity/link/fake-signal hooks (`rc_link=0`, cached RC type reset to unknown) so stock goggles detection can fall back to a real paired controller such as Motion 3. Latched until the spoof flag is removed/re-added or `dji_glasses` restarts. Configure FC failsafe (Signal Lost Action) as fallback; dual-controller arbitration is unverified. |
 | `neo2-rc.conf` | Optional strict controller profile (VID/PID/name/axes + `target.id`; legacy payload/backend/identity keys still accepted). Invalid profile = fail closed. |
 | `targets/<id>.conf` | Optional external target profile; built-ins `neo2_n3`, `neo2_g3`, `neo2_g2` need no file. Invalid/missing target = fail closed. |
 | `neo2-rc-spoof.log` / `.state` | Legacy filenames kept for compatibility; status/log (append-only in this snapshot). |
 
 **Tinkerglass config names** (mod `fpv_rc3_spoof`): `target` (default
 `neo2_n3`; also `neo2_g3`, `neo2_g2`), `enabled`, `air`, `manual`, `buttons`,
-`failsafe_release`, `handoff`. The non-TG flag filenames above remain legacy
-aliases.
+`rth_fallback` (default true), `failsafe_release`, `handoff`. The non-TG flag
+filenames above remain legacy aliases.
 
 Safety hardening added in this snapshot:
 
-- HID loss/kill/spoof-disable sends a short safe-neutral burst in **Normal**
-  with throttle low (not the previous Manual mode). On HID loss the mod also
-  stops local UI injection and reports RC link/signal offline (0/0) instead of
-  synthetic connected/100 %. Opt-in `neo2-rc-handoff` instead skips the burst
-  and releases spoof hooks for a real controller; test props-off/cage first.
+- On HID loss the default fallback sends an RC3 Pause/RTH long press
+  (`payload[12]` bit7 held ~2.5 s) with centered sticks, Normal mode and C2
+  run state preserved, then stops injection. It also stops local UI injection
+  and reports RC link/signal offline (0/0) instead of connected/100 %. Kill,
+  spoof-disable and air-off still send a short safe-neutral burst in Normal
+  with throttle low. `rth_fallback=0` / `neo2-rc-safe-neutral` restores the
+  old safe-neutral HID-loss burst; `neo2-rc-handoff` skips all fallback and
+  releases spoof hooks for a real controller; test props-off/cage first.
 - HID link loss clears inputs; reconnect cannot reuse stale stick deflections
   and stays fail-safe until fresh events arrive.
 - Initial SF state is captured without arming; arming requires off→on with
