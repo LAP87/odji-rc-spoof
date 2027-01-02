@@ -10,10 +10,15 @@ mode map, button layout and Manual gating.
 - `neo2_n3.conf` is the first target (Neo 2 + Goggles N3 fw 1.0.1500), live
   verified, compiled in as the built-in default; it does not need a file on the
   goggles.
-- `neo2_g3.conf` (Neo 2 + Goggles 3 fw 1.0.1600) and `neo2_g2.conf` (Neo 2 +
-  Goggles 2 fw 1.15.0000 / build 10.00.81.98) are also built in. Their identity
-  path is static-RE mapped and loaded live (identity pushed), while air/Manual/
-  link/UI behavior still needs a props-off + Neo 2 live verification.
+- `neo2_g3.conf` (Neo 2 + Goggles 3 fw 1.0.1600) is also built in and
+  live-verified working (identity, air/Manual/button/link path).
+- `neo2_g2.conf` (Neo 2 + Goggles 2 fw 1.15.0000 / build 10.00.81.98) is built
+  in but **experimental and open**: identity path is static-RE mapped and
+  pushed live, while air/Manual/link behavior needs verification. Goggles 2
+  fw 01.15 has no native WA020/Neo 2 support in its UI, `dji_glasses`,
+  `libapp_util` or Pigeon `libwlm`; `zv900` is not part of the marketplace
+  manifest until that path is verified. Pigeon-exclusive spoofable drones/FPV
+  RC targets are welcome as new target profiles.
 - Additional target ids resolve strictly from
   `/data/local/odji/targets/<id>.conf` (or the configured target directory).
   The file must define every key below and `target.id` must match its filename.

@@ -7,6 +7,9 @@
   S1).
 - `bumblebee_neo2_map.png` / `.svg` — earlier vector schematic map (Swedish
   labels; kept for reference only; photo map is canonical).
+- `tinkerglass/` — real Tinkerglass console screenshots from Goggles N3
+  (Home, Mods list, and the installed mod page; see `tinkerglass/gallery.html`).
+  These are the marketplace screenshots listed in `mod.json`.
 
 Product photos are from Jumper's public Bumblebee page/manual and are included
 only as annotated research/identification material, not as hardware vendor

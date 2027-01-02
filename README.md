@@ -12,22 +12,36 @@ controller rather than one aircraft. The first verified target is **`neo2_n3`**
 is left untouched until deliberately reinstalled. Legacy runtime flag/log
 filenames (`neo2-rc-*`) remain as compatibility aliases.
 
-**Status (2026-12-31 / 2027-01-01):** live-verified on DJI Goggles N3
-(fw `01.00.1500` / build `41539`) + Neo 2 through Tinkerglass preload
-`fpv_rc3_spoof` target `neo2_n3`: identity `rc171`/type 6 at offset `0x134`,
-13-byte DUSS `0x01/0x02` to Sparrow2 host `0x0e00`, Normal/Sport/Manual
-`2/3/1`, latching SF→C2 start/stop, safe-neutral HID-loss burst, truthful
-offline link/signal. Earlier work was verified on N3 fw1300 + Neo 2 (props-off
-bench, small props-on cage Normal/Sport, Manual/SF bench tests). **Experimental
-G2/G3 targets added (v1.3.0):** `neo2_g2` (Goggles 2 fw `01.15.0000` / build
-`39158`, type offset `0x114`, `updateRCProductType` + direct field store +
-`pushRCInfo`) and `neo2_g3` (Goggles 3 fw `01.00.1600` / build `38460`, offset
-`0x134`, `updateRCInfo`) load and push the `rc171` identity live, but their
-air/Manual/button/link paths with Neo 2 are still **unverified** — test
-props-off in Normal first. This remains a rooted exploit-bootstrapped research
-product — **NOT certified flight-safe for other pilots yet.** Read
-[`docs/ADVERSARIAL_REVIEW.md`](docs/ADVERSARIAL_REVIEW.md) and
-[`docs/SAFETY.md`](docs/SAFETY.md) before touching hardware.
+**Status (2027-01-02):** **Neo 2 + Goggles N3 and Neo 2 + Goggles 3 are
+verified working** through the Tinkerglass preload `fpv_rc3_spoof`:
+
+- **`neo2_n3`** (Goggles N3 fw `01.00.1500` / build `41539`): identity
+  `rc171`/type 6 at offset `0x134`, 13-byte DUSS `0x01/0x02` to Sparrow2 host
+  `0x0e00`, Normal/Sport/Manual `2/3/1`, latching SF→C2 start/stop,
+  safe-neutral HID-loss burst, truthful offline link/signal. Earlier work was
+  verified on N3 fw1300 + Neo 2 (props-off bench, small props-on cage
+  Normal/Sport, Manual/SF bench tests).
+- **`neo2_g3`** (Goggles 3 fw `01.00.1600` / build `38460`): identity
+  `rc171`/type 6 at offset `0x134`, `updateRCInfo`, same air/Manual/button/link
+  path as N3.
+
+**Goggles 2 remains experimental and open:** `neo2_g2` (Goggles 2 fw
+`01.15.0000` / build `39158`, type offset `0x114`, `updateRCProductType` +
+direct field store + `pushRCInfo`) loads and pushes the `rc171` identity live,
+but Goggles 2 fw 01.15 has no WA020/Neo 2 support in its UI, `dji_glasses`,
+`libapp_util` or Pigeon `libwlm`, and its air/Manual/link path with Neo 2 is
+**unverified**. `zv900` is therefore not listed in the marketplace `platforms`
+manifest. Contributions for Pigeon-exclusive spoofable drones/FPV RC targets
+are welcome (see [`targets/README.md`](targets/README.md)). This remains a
+rooted exploit-bootstrapped research product — **NOT certified flight-safe for
+other pilots yet.** Read [`docs/ADVERSARIAL_REVIEW.md`](docs/ADVERSARIAL_REVIEW.md)
+and [`docs/SAFETY.md`](docs/SAFETY.md) before touching hardware.
+
+Marketplace/CI metadata: `mod.json` lists N3 (`zv300` 1.0.1500) and G3
+(`zv902` 1.0.1600) with `maturity: beta`; `.github/workflows/ci.yml` builds on
+pushes/PRs and publishes a signed release with provenance on `v*` tags using
+the Tinkerglass reusable workflows. Real Tinkerglass console screenshots are
+in [`images/tinkerglass/`](images/tinkerglass/gallery.html).
 
 ![Bumblebee → Neo 2 photo map](images/bumblebee_neo2_photo_map_en.png)
 
@@ -37,9 +51,9 @@ product — **NOT certified flight-safe for other pilots yet.** Read
   `rc_core` mapper/FSM, strict controller `rc_profile` and target
   `rc_target`, host tests and standalone build script.
 - **`targets/`** — strict aircraft/goggles target profiles. Built-in
-  `neo2_n3` (Neo 2 + Goggles N3 fw 1.0.1500, verified), `neo2_g3` (Goggles 3
-  fw 1.0.1600, experimental) and `neo2_g2` (Goggles 2 fw 1.15.0000,
-  experimental); additional targets load from
+  `neo2_n3` (Neo 2 + Goggles N3 fw 1.0.1500, verified), `neo2_g3` (Neo 2 +
+  Goggles 3 fw 1.0.1600, verified) and `neo2_g2` (Goggles 2 fw 1.15.0000,
+  experimental/open); additional targets load from
   `/data/local/odji/targets/<id>.conf`. See [`targets/README.md`](targets/README.md).
 - **`profiles/`** — controller (USB-HID radio) profiles and templates;
   runtime safety flags cannot be bypassed by a profile, malformed profile or
@@ -174,9 +188,9 @@ OUT=../build sh src/build.sh                    # needs NDK aarch64-linux-androi
   `/data/local/odji` was used because ADB `su` could not traverse
   `/data/local/tmp/odji`; keep deployment and state paths consistent.
 - Keep `/vendor` read-only after restoring the original mod; backup any
-  pre-existing vendor mod before overwrite. The live N3 currently still has the
-  old Tinkerglass id `neo2_rc_spoof` 1.1.0 installed; this rename/refactor is
-  local until deliberately reinstalled.
+  pre-existing vendor mod before overwrite. Some N3 units may still have the
+  older Tinkerglass id `neo2_rc_spoof` 1.1.0 installed; do not disturb another
+  active Tinkerglass session or reinstall over it without an explicit backup.
 - Keep N3 audio muted (`mod_sounds.so` / sounds.mode=all). For the current
   Manual rig, `fswitch_selection_2_0=0x00` is kept permanently and verified by
   the boot routine; restore `0x07` only when returning the device to stock /

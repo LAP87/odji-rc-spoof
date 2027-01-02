@@ -73,9 +73,9 @@ A target profile owns the goggles/aircraft side and is selected by `target.id`
   semantics and FC Manual gate expectation
 
 Built-in targets: **`neo2_n3`** (Neo 2 + Goggles N3 fw 1.0.1500, verified;
-`targets/neo2_n3.conf`), **`neo2_g3`** (Neo 2 + Goggles 3 fw 1.0.1600,
-experimental; `targets/neo2_g3.conf`) and **`neo2_g2`** (Neo 2 + Goggles 2 fw
-1.15.0000 / build 10.00.81.98, experimental; `targets/neo2_g2.conf`).
+`targets/neo2_n3.conf`), **`neo2_g3`** (Neo 2 + Goggles 3 fw 1.0.1600, verified;
+`targets/neo2_g3.conf`) and **`neo2_g2`** (Neo 2 + Goggles 2 fw 1.15.0000 /
+build 10.00.81.98, experimental/open; `targets/neo2_g2.conf`).
 Additional ids load strictly from `/data/local/odji/targets/<id>.conf`;
 invalid/missing targets fail closed. Controller profiles may still force
 observer-only with explicit `backend=none` or `identity=none`.

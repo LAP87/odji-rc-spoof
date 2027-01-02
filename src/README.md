@@ -1,4 +1,4 @@
-# `fpv-rc3-spoof` mod — FPV RC3 Spoofer (`1.2.0`)
+# `fpv-rc3-spoof` mod — FPV RC3 Spoofer (`1.3.0`)
 
 Strict **FPV Remote Controller 3** (`rc171`, type 6) identity spoofer and
 13-byte S13 stick/mode injector for `dji_glasses` on rooted DJI goggles.
@@ -20,9 +20,10 @@ without Tinkerglass. It is split into:
   thresholds/deadband/invert, `target.id`.
 - `rc_target.c/h` + `targets/*.conf` — strict aircraft/goggles target profiles:
   identity string/type/offset, backend/DUSS host, payload mode map, button
-  layout, Manual fswitch requirement. Built-in `neo2_n3`; additional ids load
-  from `/data/local/odji/targets/<id>.conf`. Unknown/invalid target fails
-  closed (disables spoof/air).
+  layout, Manual fswitch requirement. Built-ins `neo2_n3` and `neo2_g3`
+  (verified) plus experimental/open `neo2_g2`; additional ids load from
+  `/data/local/odji/targets/<id>.conf`. Unknown/invalid target fails closed
+  (disables spoof/air).
 - `fpv_rc3_spoof.c` — dji_glasses hooking, evdev reader, air/UI injector,
   status/logging. Legacy `N2_*` internal names and state filenames are kept so
   existing N3 flags/log tooling remain compatible.
@@ -92,5 +93,6 @@ Tinkerglass manifest: root `mod.json` (id `fpv_rc3_spoof`, name
   any pre-existing vendor mod before overwrite; single `dji_glasses` instance.
 - Keep `/data/local/odji` or compile `-DN2_STATE_DIR=/data/local/odji` for the
   live N3 layout (ADB `su` could not traverse `/data/local/tmp/odji`).
-- Research/alpha only; keep physical battery cutoff, props-off/cage for new
-  targets, and treat failsafe/RTH/handoff as unproven.
+- Research/beta: Goggles N3 and Goggles 3 targets are verified working;
+  Goggles 2 target is experimental/open. Keep physical battery cutoff,
+  props-off/cage for new targets, and treat failsafe/RTH/handoff as unproven.

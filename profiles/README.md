@@ -47,8 +47,8 @@ closed** (disables spoof/air).
 | EdgeTX profile `Neo2` (RF off, CH/button map) | ✅ host HID verified |
 | FPV RC3 identity `rc171`/type 6 + S13 payload | ✅ live bench/flight path on N3 fw1500 |
 | Target `neo2_n3` (Neo 2 + Goggles N3 fw 1.0.1500) | ✅ live mode/arm/flight path verified (props-off/bench/cage/hover tests; still research) |
-| Target `neo2_g3` (Neo 2 + Goggles 3 fw 1.0.1600) | 🟡 experimental; mod loaded + RC3 identity pushed, air/Manual/link needs Neo 2 test |
-| Target `neo2_g2` (Neo 2 + Goggles 2 fw 1.15.0000) | 🟡 experimental; mod loaded + RC3 identity pushed, air/Manual/link needs Neo 2 test |
+| Target `neo2_g3` (Neo 2 + Goggles 3 fw 1.0.1600) | ✅ live-verified working (identity, air/Manual/button/link path) |
+| Target `neo2_g2` (Neo 2 + Goggles 2 fw 1.15.0000) | 🟡 experimental/open; mod loaded + RC3 identity pushed; no native G2 WA020 support, air/Manual/link needs Neo 2 test/port |
 | Other EdgeTX/OpenTX USB-HID radios | 🟡 template; verify VID/PID/name + axes |
 | Other DJI goggles firmware | 🟡 needs target profile identity offset/route verification |
 | Other DJI O4/O3 drones or air units | 🟡 needs new target profile + bench verification; do not reuse `neo2_n3` blindly |
