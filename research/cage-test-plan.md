@@ -42,8 +42,11 @@ then cage, then outdoor low-altitude.
    long-press (bit7). Avoid long presses unless intentionally testing. Props
    off.
 4. **HID loss modes** – start motors in Manual props off; unplug Bumblebee:
-   - default (1.3.2): expect RTH long-press fallback burst (bit7 ~2.5 s,
+   - default (1.3.2+): expect RTH long-press fallback burst (bit7 ~2.5 s,
      C2 preserved if armed, centered sticks/Normal) then injection stops.
+     Props-off only verifies the injected frames/log; FC RTH acceptance is
+     generally not testable on the ground (needs GNSS/Home Point/altitude and
+     separation from home).
    - with `neo2-rc-safe-neutral`: expect old safe-neutral burst + motors stop
      (B7 evidence).
    - with `neo2-rc-failsafe-release`: expect injection stops with no fallback;

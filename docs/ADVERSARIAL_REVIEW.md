@@ -142,9 +142,10 @@ where applicable.
     it then sends release frames and stops injection. `rth_fallback=0` or
     legacy `neo2-rc-safe-neutral` restores the old safe-neutral burst;
     kill/air-off/spoof-disable still safe-neutral; `failsafe_release` skips
-    all fallback. **Not live-verified:** props-off/cage and Signal Lost
-    Action=RTH/Home Point tests still required. Regression test:
-    `test_rth_payload`.
+    all fallback. **Not live-verified:** props-off/ground tests only cover
+    injected frames/logging; FC RTH acceptance needs GNSS lock/Home Point,
+    separation/altitude from home and Signal Lost Action=RTH in a controlled
+    flight. Regression test: `test_rth_payload`.
 19. **Pre-test audit gaps fixed in 1.3.3:**
     - **Safe-neutral omitted S13 idle bits when buttons/air/spoof were off:**
       on TG builds `inject_safe_neutral()` only set C2 mid/S11 idle when
@@ -181,7 +182,10 @@ where applicable.
     throttle response even though C2 no longer stops motors; a hung evdev fd
     that never errors/EOF cannot be distinguished from a quiet controller (no
     event-timeout failsafe); UI/tg live setting changes can alter behavior
-    mid-flight. Keep physical battery cutoff and test props-off/cage.
+    mid-flight; RTH acceptance cannot be proven props-off on the ground (GNSS/
+    Home Point/altitude/separation required). Keep physical battery cutoff and
+    test frame/log behavior props-off, then RTH only in controlled low-altitude
+    flight with GPS lock.
 
 ## 3. Residual hazards and what is still not fixed (important)
 

@@ -130,8 +130,11 @@ in [`images/tinkerglass/`](images/tinkerglass/gallery.html).
   unverified; `C1 Double` shows “Nothing”.
 - The `1.3.2` HID-loss RTH fallback (Pause/RTH bit7 long-press 2.5 s hold), FC
   RTH/Signal Lost behavior, HID loss in flight, and UI-crash/stream-stop
-  failsafe are unproven live; test props-off/cage with Signal Lost Action=RTH
-  and Home Point/GNSS before relying on them.
+  failsafe are unproven live. Props-off/ground tests can only verify the
+  injected frames and log path, not FC RTH acceptance: DJI RTH requires valid
+  GNSS/Home Point, separation/altitude from home, and configured Signal Lost
+  Action=RTH. Verify RTH acceptance only in a controlled low-altitude flight
+  with GPS lock, observer and physical battery cutoff.
 - `neo2-rc-failsafe-release` (skip all HID-loss fallback) is also unproven
   beyond bench/props-off tests.
 - `neo2-rc-handoff` (Motion 3 fallback) is unverified; simultaneous Motion 3 +
