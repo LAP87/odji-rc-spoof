@@ -102,6 +102,22 @@ void rc_core_set_kill(rc_core_t *c, int kill);
 void rc_core_set_link(rc_core_t *c, int alive);
 void rc_core_update(rc_core_t *c, uint32_t now_ms, rc_state_t *out);
 
+/* RC3 C2 start/run latch (S10 bits 7..6: 0x40 mid=stop, 0x80 down=run).
+ * SF is used in place of the real RC3 C2 3-position switch:
+ *   - First sample never starts (a held SF at boot is captured, not armed).
+ *   - Down latches only on an SF off->on edge while already in Manual.
+ *   - Once latched, Down is held across Normal/Sport/Manual changes as long
+ *     as SF stays armed; a flight-mode change must NOT emit C2 mid/stop.
+ *   - SF off/disarm, HID loss, kill or disable clears Down to mid. */
+typedef struct {
+    int down;
+    int arm_prev; /* previous raw_arm level; -1 = first sample/reset */
+} rc_c2_state_t;
+
+void rc_c2_reset(rc_c2_state_t *s);
+int rc_c2_update(rc_c2_state_t *s, int mode_manual, int armed,
+                 int arm_switch);
+
 /* Map a Linux evdev key code to a 24-bit HID button mask (bits 0..23). */
 uint32_t rc_key_to_mask(uint32_t code);
 

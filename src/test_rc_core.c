@@ -203,6 +203,81 @@ static void test_payload_golden(void)
     assert(((p[12] >> 2) & 3) == 0);
 }
 
+static int c2_step(rc_core_t *c, rc_c2_state_t *c2, uint32_t now,
+                   rc_state_t *st)
+{
+    rc_core_update(c, now, st);
+    return rc_c2_update(c2, st->mode == RC_MODE_MANUAL, st->armed,
+                        st->arm_switch);
+}
+
+static void test_c2_latched_across_mode_change(void)
+{
+    rc_config_t cfg;
+    rc_config_default(&cfg);
+    cfg.mode_debounce_ms = 0;
+    rc_core_t c;
+    rc_core_init(&c, &cfg);
+    rc_c2_state_t c2;
+    rc_c2_reset(&c2);
+    rc_state_t st;
+
+    /* Boot in Manual with SF held ON: capture SF, never start. */
+    rc_core_set_abs(&c, RC_AXIS_RZ, 2048, 0);
+    rc_core_set_abs(&c, RC_AXIS_Z, 0, 0);
+    rc_core_set_abs(&c, RC_AXIS_RY, 2048, 0);
+    assert(c2_step(&c, &c2, 0, &st) == 0);
+    assert(st.mode == RC_MODE_MANUAL && !st.armed && st.arm_switch);
+
+    /* SF off -> on in Manual with throttle low starts (C2 down). */
+    rc_core_set_abs(&c, RC_AXIS_RY, 0, 10);
+    assert(c2_step(&c, &c2, 10, &st) == 0);
+    rc_core_set_abs(&c, RC_AXIS_RY, 2048, 20);
+    assert(c2_step(&c, &c2, 20, &st) == 1);
+    assert(st.armed && st.mode == RC_MODE_MANUAL);
+
+    /* Regression: Manual -> Normal previously forced C2 mid (motor stop)
+     * while SF stayed armed. C2 must remain latched down across all SB mode
+     * changes until SF is actually opened/disarmed. */
+    rc_core_set_abs(&c, RC_AXIS_RZ, 0, 30);
+    assert(c2_step(&c, &c2, 30, &st) == 1);
+    assert(st.mode == RC_MODE_NORMAL && st.armed && st.arm_switch);
+    rc_core_set_abs(&c, RC_AXIS_RZ, 1024, 40);
+    assert(c2_step(&c, &c2, 40, &st) == 1);
+    assert(st.mode == RC_MODE_SPORT && st.armed && st.arm_switch);
+    rc_core_set_abs(&c, RC_AXIS_RZ, 2048, 50);
+    assert(c2_step(&c, &c2, 50, &st) == 1);
+    assert(st.mode == RC_MODE_MANUAL && st.armed && st.arm_switch);
+
+    /* SF off in Normal disarms and clears C2 to mid. */
+    rc_core_set_abs(&c, RC_AXIS_RZ, 0, 60);
+    assert(c2_step(&c, &c2, 60, &st) == 1);
+    rc_core_set_abs(&c, RC_AXIS_RY, 0, 70);
+    assert(c2_step(&c, &c2, 70, &st) == 0);
+    assert(!st.armed && st.mode == RC_MODE_NORMAL);
+
+    /* Arming in Normal then switching to Manual must still NOT start. */
+    rc_core_set_abs(&c, RC_AXIS_RY, 2048, 80);
+    assert(c2_step(&c, &c2, 80, &st) == 0);
+    assert(st.armed && st.arm_switch && st.mode == RC_MODE_NORMAL);
+    rc_core_set_abs(&c, RC_AXIS_RZ, 2048, 90);
+    assert(c2_step(&c, &c2, 90, &st) == 0);
+    assert(st.mode == RC_MODE_MANUAL && st.armed && st.arm_switch);
+
+    /* A fresh SF off -> on cycle in Manual starts again. */
+    rc_core_set_abs(&c, RC_AXIS_RY, 0, 100);
+    assert(c2_step(&c, &c2, 100, &st) == 0);
+    rc_core_set_abs(&c, RC_AXIS_RY, 2048, 110);
+    assert(c2_step(&c, &c2, 110, &st) == 1);
+    assert(st.armed && st.mode == RC_MODE_MANUAL);
+
+    /* HID loss/disable resets the latch; a held SF cannot auto-restart. */
+    rc_c2_reset(&c2);
+    assert(c2.down == 0);
+    assert(rc_c2_update(&c2, 1, 1, 1) == 0);
+    assert(c2.down == 0);
+}
+
 static void test_key_to_mask(void)
 {
     assert(rc_key_to_mask(0x130) == (1u << 0));   /* HID btn1 */
@@ -276,6 +351,7 @@ int main(void)
     test_deadband_invert();
     test_mode_debounce();
     test_arm_interlock_and_failsafe();
+    test_c2_latched_across_mode_change();
     test_key_to_mask();
     test_payload_golden();
     test_profile();

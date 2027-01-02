@@ -493,22 +493,24 @@ static void inject_local_safe_neutral(void)
  *   - SF off: C2 = mid  (0x40) -> stop / disarmed
  *   - SF on after an off->on edge with throttle low while already in Manual:
  *     C2 = down (0x80) -> start / motor run
- * Arming while in Normal then switching to Manual does NOT start; SF must be
- * cycled off->on in Manual. HID loss/kill resets C2 to mid.
+ * Once started, C2 stays down across Normal/Sport/Manual changes while SF
+ * remains armed; switching flight mode must not emit C2 mid/stop. Arming in
+ * Normal then switching to Manual does NOT start; SF must be cycled off->on
+ * in Manual. SF off/disarm, HID loss/kill or disable resets C2 to mid.
  * SW1=C1, SW3=photo/start, SW4=pause/stop (short=120 ms pulse on release,
  * long>=600 ms holds the long bit while held). */
 static struct {
     int down, long_fired;
     uint32_t t0, pulse_until;
 } g_btn_photo, g_btn_stop;
-static int g_c2_down, g_c2_arm_prev = -1, g_c2_logged = -1;
+static rc_c2_state_t g_c2;
+static int g_c2_logged = -1;
 
 static void buttons_reset(void)
 {
     memset(&g_btn_photo, 0, sizeof g_btn_photo);
     memset(&g_btn_stop, 0, sizeof g_btn_stop);
-    g_c2_down = 0;
-    g_c2_arm_prev = -1; /* first active sample captures held SF without arming */
+    rc_c2_reset(&g_c2);
     g_c2_logged = -1;
 }
 
@@ -526,18 +528,13 @@ static void buttons_update(uint32_t now, uint32_t buttons, int alive,
         *s12bits = 0;
         return;
     }
-    int raw_arm = armed && arm_switch;
-    if (!mode_manual || !raw_arm)
-        g_c2_down = 0;
-    else if (g_c2_arm_prev == 0)
-        g_c2_down = 1;
-    g_c2_arm_prev = raw_arm;
-    if (g_c2_down != g_c2_logged) {
+    int c2_down = rc_c2_update(&g_c2, mode_manual, armed, arm_switch);
+    if (c2_down != g_c2_logged) {
         n2_log("C2 %s (SF armed=%d mode_manual=%d)",
-               g_c2_down ? "DOWN" : "MID", armed, mode_manual);
-        g_c2_logged = g_c2_down;
+               c2_down ? "DOWN" : "MID", armed, mode_manual);
+        g_c2_logged = c2_down;
     }
-    *s10 = g_c2_down ? 0x80 : 0x40;
+    *s10 = c2_down ? 0x80 : 0x40;
     *s11 = (uint8_t)(0x0c | (c1 ? 0x01 : 0));
     *s12bits = 0;
     /* photo/start channel (SW3): short -> bit0, long -> bit5 */
@@ -1032,7 +1029,7 @@ __attribute__((visibility("default"))) int tg_mod_init(const tg_host *host)
     if (mod_init() != 0) return -1;
     tg_status_update();
     n2_log("fpv-rc3-spoof Tinkerglass mod %s started (state=%s)",
-           "1.3.0", N2_STATE_DIR);
+           "1.3.1", N2_STATE_DIR);
     return 0;
 }
 #else
@@ -1045,7 +1042,7 @@ static int mod_register_menu(const char *label, odji_menu_cb cb, void *ud)
 
 static const odji_mod_t MOD = {
     .name = "fpv-rc3-spoof",
-    .version = "1.3.0",
+    .version = "1.3.1",
     .api_version = ODJI_MOD_API_VERSION,
     .init = mod_init,
     .exit = mod_exit,

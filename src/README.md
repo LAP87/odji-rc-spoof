@@ -1,4 +1,4 @@
-# `fpv-rc3-spoof` mod — FPV RC3 Spoofer (`1.3.0`)
+# `fpv-rc3-spoof` mod — FPV RC3 Spoofer (`1.3.1`)
 
 Strict **FPV Remote Controller 3** (`rc171`, type 6) identity spoofer and
 13-byte S13 stick/mode injector for `dji_glasses` on rooted DJI goggles.
@@ -55,7 +55,9 @@ observer mode with `backend=none` / `identity=none`.
   Optional `failsafe_release` skips the burst; `handoff` releases hooks.
 - `rc_core` clears inputs on link loss, requires fresh events after reconnect,
   never arms from a held SF at boot, and uses an off→on SF edge with throttle
-  low.
+  low. Once C2 is latched DOWN (SF armed in Manual), it stays DOWN across
+  Normal/Sport/Manual changes while SF remains armed; only SF off/disarm,
+  HID loss, kill or disable forces C2 mid.
 
 ## State files (legacy names; default `/data/local/odji/`, override `-DN2_STATE_DIR=...`)
 

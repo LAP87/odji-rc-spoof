@@ -211,6 +211,30 @@ void rc_core_update(rc_core_t *c, uint32_t now_ms, rc_state_t *out)
     out->last_event_ms = c->last_feed_ms;
 }
 
+void rc_c2_reset(rc_c2_state_t *s)
+{
+    if (!s) return;
+    s->down = 0;
+    s->arm_prev = -1; /* first active sample captures held SF without starting */
+}
+
+int rc_c2_update(rc_c2_state_t *s, int mode_manual, int armed,
+                 int arm_switch)
+{
+    if (!s) return 0;
+    int raw_arm = armed && arm_switch;
+    if (!raw_arm) {
+        s->down = 0;
+    } else if (mode_manual && s->arm_prev == 0) {
+        /* Start only on an SF off->on edge in Manual (throttle-low interlock
+         * is handled by rc_core's armed state). Once running, keep C2 down
+         * regardless of later SB mode changes while SF remains armed. */
+        s->down = 1;
+    }
+    s->arm_prev = raw_arm;
+    return s->down;
+}
+
 int rc_axis_to_11bit_centered(float v)
 {
     v = clampf(v, -1.0f, 1.0f);

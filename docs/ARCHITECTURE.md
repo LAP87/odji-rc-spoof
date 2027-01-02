@@ -85,8 +85,9 @@ observer-only with explicit `backend=none` or `identity=none`.
 Shared across all targets; do not fork per drone:
 
 - mode debounce (80 ms default), arm interlock (SF off→on + throttle low +
-  not failsafe; first sample never arms), failsafe = Normal/throttle low,
-  link loss clears all inputs and requires fresh events, no auto-arm.
+  not failsafe; first sample never arms), C2 run latch held across mode
+  changes while SF stays armed, failsafe = Normal/throttle low, link loss
+  clears all inputs and requires fresh events, no auto-arm.
 - pure payload helpers (`rc_build_stick_payload_ex`) with profile-controlled
   mode bytes; host tests must pass for every target change.
 

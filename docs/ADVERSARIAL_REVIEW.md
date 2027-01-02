@@ -122,6 +122,17 @@ where applicable.
     host/bytes only if someone deliberately edits it; keep the state dir
     controlled, remove test profiles/flags after sessions, and never load
     profiles from untrusted locations.
+17. **C2 mid/stop on Manual→Normal/Sport mode change (fixed in 1.3.1):**
+    `buttons_update()` cleared C2 whenever `mode_manual` became false, so
+    switching SB out of Manual while SF stayed armed emitted the Normal mode
+    bits together with `S10` C2 mid (`0x40`, stop) in the same frame. A live
+    G3 flight reproduced this: the aircraft leveled in Normal and then fell
+    from ~30 m after motor stop; it survived thanks to soft ground. **Fixed:**
+    pure `rc_c2_update()`/`rc_c2_state_t` in `rc_core` latches C2 down only on
+    an SF off→on edge in Manual, then holds it down across all SB mode changes
+    while SF remains armed; only SF off/disarm, HID loss, kill or disable
+    forces C2 mid. Arming in Normal then switching to Manual still cannot
+    start. Regression test: `test_c2_latched_across_mode_change`.
 
 ## 3. Residual hazards and what is still not fixed (important)
 

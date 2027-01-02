@@ -13,7 +13,11 @@ is left untouched until deliberately reinstalled. Legacy runtime flag/log
 filenames (`neo2-rc-*`) remain as compatibility aliases.
 
 **Status (2027-01-02):** **Neo 2 + Goggles N3 and Neo 2 + Goggles 3 are
-verified working** through the Tinkerglass preload `fpv_rc3_spoof`:
+verified working** through the Tinkerglass preload `fpv_rc3_spoof`.
+`1.3.1` fixes a flight-critical C2 latch bug: switching Manual→Normal/Sport
+while SF stayed armed used to emit `C2 mid` (stop) in the same frame as the
+mode change. C2 now stays `down/run` across SB mode changes while SF remains
+armed (regression test: `test_c2_latched_across_mode_change`).
 
 - **`neo2_n3`** (Goggles N3 fw `01.00.1500` / build `41539`): identity
   `rc171`/type 6 at offset `0x134`, 13-byte DUSS `0x01/0x02` to Sparrow2 host
@@ -137,7 +141,7 @@ The hardened mod is **fail-closed by default**:
 | `neo2-rc-spoof-spoof` | Enable RC3 identity/UI spoof (`rc171`). No air frames without it. |
 | `neo2-rc-air` | **Required in addition** to send `0x01/0x02` to host `0x0e00`. Absent = no aircraft stick/mode injection. |
 | `neo2-rc-allow-manual` | Allow Manual mode value `1`. Absent = Manual is clamped to Normal. **Also auto-enables the C2/SF and button-bit path** in `0.8.0-manualflight` (same as `neo2-rc-buttons`), so SF start/stop works in Manual without a second flag; in `0.7.0` the separate buttons flag is still required. |
-| `neo2-rc-buttons` | **Gate 3 bench / Normal+Sport only.** Enable mode-3 S13 button bits: SW1=C1, SW3 photo/start (short=bit0, long>=600ms=bit5), SW4 pause/stop (short=bit4, long>=600ms=bit7). C2 (`S10` bits7-6) is driven by the latching **SF/ARM** switch: mid `0x40` = stop, down `0x80` = start/run. SF must be cycled off→on with throttle low while already in Manual; arming in Normal then switching to Manual does not start; HID loss/kill/flag removal forces C2 mid. SW2 is unused (Bumblebee SW1–SW4 are momentary clicky buttons, not the real RC3 3-position C2 switch). Absent = zero button bytes unless `neo2-rc-allow-manual` is present. |
+| `neo2-rc-buttons` | **Gate 3 bench / Normal+Sport only.** Enable mode-3 S13 button bits: SW1=C1, SW3 photo/start (short=bit0, long>=600ms=bit5), SW4 pause/stop (short=bit4, long>=600ms=bit7). C2 (`S10` bits7-6) is driven by the latching **SF/ARM** switch: mid `0x40` = stop, down `0x80` = start/run. SF must be cycled off→on with throttle low while already in Manual; arming in Normal then switching to Manual does not start; once started, C2 stays down across Normal/Sport/Manual mode changes while SF remains armed; SF off/disarm, HID loss/kill or flag removal forces C2 mid. SW2 is unused (Bumblebee SW1–SW4 are momentary clicky buttons, not the real RC3 3-position C2 switch). Absent = zero button bytes unless `neo2-rc-allow-manual` is present. |
 | `rc-kill` | Immediate disable: force Normal/throttle-low safe-neutral burst, stop air injection. |
 | `neo2-rc-failsafe-release` | **Cage/RTH test only.** On HID loss stop air injection immediately *without* the safe-neutral burst, so the FC sees RC stream loss and its own failsafe (RTH/Hover/Landing per goggles Signal Lost Action) can be tested. Default absent = existing safe-neutral burst. |
 | `neo2-rc-handoff` | **Bench/cage test only; untested in flight.** On Bumblebee HID loss stop air/UI injection *without* a safe-neutral burst and release the RC3 identity/link/fake-signal hooks (`rc_link=0`, cached RC type reset to unknown) so stock goggles detection can fall back to a real paired controller such as Motion 3. Latched until the spoof flag is removed/re-added or `dji_glasses` restarts. Configure FC failsafe (Signal Lost Action) as fallback; dual-controller arbitration is unverified. |
