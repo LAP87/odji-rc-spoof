@@ -43,7 +43,7 @@ pushes/PRs and publishes a signed release with provenance on `v*` tags using
 the Tinkerglass reusable workflows. Real Tinkerglass console screenshots are
 in [`images/tinkerglass/`](images/tinkerglass/gallery.html).
 
-![Bumblebee → Neo 2 photo map](images/bumblebee_neo2_photo_map_en.png)
+![Bumblebee input map](images/bumblebee_neo2_photo_map_en.png)
 
 ## What this repo is
 
@@ -74,8 +74,8 @@ in [`images/tinkerglass/`](images/tinkerglass/gallery.html).
 - **`docs/`** — adversarial review, safety case, gate checklist, flexible
   architecture / adapter guide.
 - **`research/`** — live findings, workplan and Bumblebee capture notes.
-- **`images/`** — annotated Bumblebee map (photo-based English map plus
-  vector map).
+- **`images/`** — Bumblebee input map (photo-based English map plus vector
+  map).
 
 ## What was live-verified (2026-12-27 through 2026-12-31)
 
